@@ -1,0 +1,319 @@
+{
+  "schema_version": 2,
+  "app_version": "2.0",
+  "model_version": "avescopio-mx-v5",
+  "files": [
+    {
+      "url": "app.js",
+      "bytes": 59572,
+      "sha256": "26d52c74c8235d8f5ad33bd7acea934443abd3a0ee9b46bc74ee55db83c41559"
+    },
+    {
+      "url": "example/bird.wav",
+      "bytes": 288044,
+      "sha256": "6dbedcb40778e4cdc5832058df2a4841dc590449c2b4ed7b1d8fbe373a5a7358"
+    },
+    {
+      "url": "example/compatibility.json",
+      "bytes": 17938,
+      "sha256": "c39789cffeae19e1bc920579bc7a52647d4515479b50a21233ad78fdc01ed800"
+    },
+    {
+      "url": "example/info.json",
+      "bytes": 319,
+      "sha256": "13f5d6de8105f653a2f5706c52696bbc3c841db359f38df0f40ed1cf4e7a9729"
+    },
+    {
+      "url": "fonts/dm-mono-latin-400-normal.woff2",
+      "bytes": 14820,
+      "sha256": "e1896b13b2b1bb112fac2f9571bd6c40e118746e77a4511edbf43fbb41bf3e1e"
+    },
+    {
+      "url": "fonts/dm-mono-latin-500-normal.woff2",
+      "bytes": 14988,
+      "sha256": "9964608a849396bd00c4bfd7034afe03486469dcf20b4f6b8cbdfdd310369951"
+    },
+    {
+      "url": "fonts/dm-sans-latin-wght-italic.woff2",
+      "bytes": 39712,
+      "sha256": "f1a235db5bcb8730707844188d35201ecdf63e56c5dcce97bab24a9c7066091d"
+    },
+    {
+      "url": "fonts/dm-sans-latin-wght-normal.woff2",
+      "bytes": 36932,
+      "sha256": "9fea608a947e67020c33cad9a6fe3d60c54119dfb8cff87768a8117a15ed7543"
+    },
+    {
+      "url": "fonts/OFL.txt",
+      "bytes": 4828,
+      "sha256": "6bd8be7964b206e1e01ae36439c679eaed9f85b21ff668e906f992e049df6a09"
+    },
+    {
+      "url": "fonts/outfit-latin-wght-normal.woff2",
+      "bytes": 32292,
+      "sha256": "6c18d579fd87c3776be068b762cbc83fde3acb543d49eabd3ade842eb987e887"
+    },
+    {
+      "url": "icon.svg",
+      "bytes": 729,
+      "sha256": "2ae6e2ca3ae0855af82d2e47429b1fff5e87ec04d4a2c74f0b84d0d61c00b1dc"
+    },
+    {
+      "url": "icons/apple-touch-icon.png",
+      "bytes": 2896,
+      "sha256": "974cd3dda6537488316cc90ff6c62aeedc671d822bab835007ca20fb8bda6005"
+    },
+    {
+      "url": "icons/icon-192.png",
+      "bytes": 5092,
+      "sha256": "0eee1a2ec3c1353569c6a6b0d3e8dcfb8247078541d239b22a9a08cf8fcccf35"
+    },
+    {
+      "url": "icons/icon-512.png",
+      "bytes": 14005,
+      "sha256": "04ef915b458200a77a83f8d37611dfa8e72765efcf740ba8d12d80131337e992"
+    },
+    {
+      "url": "icons/icon-maskable-512.png",
+      "bytes": 7541,
+      "sha256": "a384e90b490a1fda252b227ff240211c5f26acb66d7ad034609fdd94a786ec72"
+    },
+    {
+      "url": "index.html",
+      "bytes": 24423,
+      "sha256": "47cabcb336ff160d2ec619c50a30d223dbd246e0785b1b3daa6c0a27dcc34a80"
+    },
+    {
+      "url": "js/audio-core.js",
+      "bytes": 5636,
+      "sha256": "9795811efe5f595936269491b5fc1bdeca06a795e3b7927644ba016c8e0603e0"
+    },
+    {
+      "url": "js/audio-vault.js",
+      "bytes": 2668,
+      "sha256": "f7bceea875f58a0f2995e342f9987482f87adcd3324b02088fe90d7e7a606693"
+    },
+    {
+      "url": "js/batch-queue.js",
+      "bytes": 2476,
+      "sha256": "1b2a1b551dde7b33ded56e66c79f13078a128a4d394e2065d1489de25d19b7fc"
+    },
+    {
+      "url": "js/birdnet-layers.js",
+      "bytes": 4937,
+      "sha256": "fe2c7264b372febc6706f2f0df17046d56d0ab666ddfad2de97fba7796138214"
+    },
+    {
+      "url": "js/campaign-ui.js",
+      "bytes": 12326,
+      "sha256": "a2b132bc57cd462915b041fd88215c78a34b380980965beb03d2b656e673f392"
+    },
+    {
+      "url": "js/collection.js",
+      "bytes": 28031,
+      "sha256": "df33f5fe8eb1360d14cc9271c97073872963b6d878a33d35ce1727b8a3df5111"
+    },
+    {
+      "url": "js/custom-head.js",
+      "bytes": 7647,
+      "sha256": "782618ccbdb9264ff095cbe05dca2c60f5e8f929238a0ed8dfbdd4b51f56614d"
+    },
+    {
+      "url": "js/fft-compatible.js",
+      "bytes": 1955,
+      "sha256": "ed83e93e63a58e6a28db5812c3e487f3e4d01736482021048d59c11a1cbb9af9"
+    },
+    {
+      "url": "js/inference-worker.js",
+      "bytes": 11876,
+      "sha256": "b907b8dd5aa59278c143307d5de5233ecab36241c56c7837f8bfe7ad9523e793"
+    },
+    {
+      "url": "js/listen.js",
+      "bytes": 15941,
+      "sha256": "fc2a4b655774d73b07c21ca0b280b9246a3ec434bef1ee7c27b75da3d659f448"
+    },
+    {
+      "url": "js/notebook-store.js",
+      "bytes": 1093,
+      "sha256": "d68d3718de5daa9faf6cb62e71f45dbc80910fb1a625425a3ef501ce7c169f6b"
+    },
+    {
+      "url": "js/notebook.js",
+      "bytes": 10755,
+      "sha256": "407ac406e6c08697787e9e87b9ae6e72217e37ff0a3aefa8cbc069664f3ed020"
+    },
+    {
+      "url": "js/offline.js",
+      "bytes": 2903,
+      "sha256": "72ccddc9a4c9e8e4d20fd5eff2b667c70ca253430046a8c29cfaae908410742a"
+    },
+    {
+      "url": "js/tfjs-4.14.0.min.js",
+      "bytes": 1463799,
+      "sha256": "cfabfc5c116238fee3d85b272b99a74c0c7a7ca17f5408926cdefdf787314c43"
+    },
+    {
+      "url": "js/ui.js",
+      "bytes": 3260,
+      "sha256": "d2b64f12528e106d00b6a17a1776474ef06a5356d56fa396d9bffa17376b1bf0"
+    },
+    {
+      "url": "js/visor.js",
+      "bytes": 4052,
+      "sha256": "ecf94648752116ffaaf8cf8be4ca27d4d420d055a909e50ee059c681432542c2"
+    },
+    {
+      "url": "manifest.webmanifest",
+      "bytes": 737,
+      "sha256": "f97d340ebd75be5067f0ab372dd053bed546fb9993aa8f7e5904fd2e83f5af6e"
+    },
+    {
+      "url": "models/birdnet/area-model/group1-shard1of2.bin",
+      "bytes": 4194304,
+      "sha256": "6f4d51a0f0d37b334d683adb3f9ce428351878a65346b9dc70d769bf18590d4a"
+    },
+    {
+      "url": "models/birdnet/area-model/group1-shard2of2.bin",
+      "bytes": 2864028,
+      "sha256": "938af90ceff896d8bd885061430916cf54900ff6b6d0de8c3e86d2dd3360abf2"
+    },
+    {
+      "url": "models/birdnet/area-model/model.json",
+      "bytes": 27328,
+      "sha256": "01872657918ff815cdd8b4477a8ef9990f7586346959fac2f2bf23feab28e32c"
+    },
+    {
+      "url": "models/birdnet/group1-shard10of13.bin",
+      "bytes": 4194304,
+      "sha256": "cf1dce3898e96c422596d2e0f64490263bc8d6bcb6e14bfb63467200938f195f"
+    },
+    {
+      "url": "models/birdnet/group1-shard11of13.bin",
+      "bytes": 4194304,
+      "sha256": "6601c211eb0de4b13773065759867c9e0948b87bdd2652fbff1d32ec8f3d30c5"
+    },
+    {
+      "url": "models/birdnet/group1-shard12of13.bin",
+      "bytes": 4194304,
+      "sha256": "539c5bf4e5cad4e050ce06cc0b34f4f43d8f6729797823fe9dc7a8c6e2665511"
+    },
+    {
+      "url": "models/birdnet/group1-shard13of13.bin",
+      "bytes": 990032,
+      "sha256": "cd39bf5e5520b2b5d52b27d8d19b313d78d6333d829afeb023b7308cb33e52fb"
+    },
+    {
+      "url": "models/birdnet/group1-shard1of13.bin",
+      "bytes": 4194304,
+      "sha256": "62c6e6135f2925785b15c872715df29587471d0d91b8a75f2707754d2d41c41b"
+    },
+    {
+      "url": "models/birdnet/group1-shard2of13.bin",
+      "bytes": 4194304,
+      "sha256": "2c7356997fb3c74954adde1648a1e650eefff0ee2f6dceeba0f388f5bfc3b99f"
+    },
+    {
+      "url": "models/birdnet/group1-shard3of13.bin",
+      "bytes": 4194304,
+      "sha256": "9405b2e71b22f68536a5e3b04bc593790e4f959e3a88bb815c680f26360beb55"
+    },
+    {
+      "url": "models/birdnet/group1-shard4of13.bin",
+      "bytes": 4194304,
+      "sha256": "0c0f88923dac0712e5d0bfee9f50474a344ca6b08e3dfd7ff27e3ef6716d1693"
+    },
+    {
+      "url": "models/birdnet/group1-shard5of13.bin",
+      "bytes": 4194304,
+      "sha256": "f2f7acbf5cb470b9eb00d3de3f871143ac50f6aa3506a7e956bc91b7d91e48a9"
+    },
+    {
+      "url": "models/birdnet/group1-shard6of13.bin",
+      "bytes": 4194304,
+      "sha256": "75782b73672c34a31cd111ce6816cab1ab6264e816c4baa15e811bce07bd7fe0"
+    },
+    {
+      "url": "models/birdnet/group1-shard7of13.bin",
+      "bytes": 4194304,
+      "sha256": "0539c23ee436acbce0086e2fd40ed74f4f2f4fbdc262da5186e249f8e8b41afe"
+    },
+    {
+      "url": "models/birdnet/group1-shard8of13.bin",
+      "bytes": 4194304,
+      "sha256": "7b4d62a8ba75ffa6c4327c8f9a9d06840f71e9bc52817cafe10ecbd57451cd02"
+    },
+    {
+      "url": "models/birdnet/group1-shard9of13.bin",
+      "bytes": 4194304,
+      "sha256": "7e4720b896431303e5c6aa53744397a3c8ac3097c34a15d90ebe022d9e607a28"
+    },
+    {
+      "url": "models/birdnet/labels/en_us.txt",
+      "bytes": 259740,
+      "sha256": "b50b77b7c3dfe40cd637e8cccdca0173a0a4ddee8867b830ff3c1a566f477f16"
+    },
+    {
+      "url": "models/birdnet/labels/es.txt",
+      "bytes": 256846,
+      "sha256": "1c5fa15c8df7bfc32ce783a738a87d4b44445b59ef8c4d70f05f5b159c996da9"
+    },
+    {
+      "url": "models/birdnet/model.json",
+      "bytes": 893632,
+      "sha256": "cbc10d46bb3c5cac268e55ec3e1314cf520dfc0b15b626025cee941876d5e67a"
+    },
+    {
+      "url": "models/custom/head.json",
+      "bytes": 4502,
+      "sha256": "4b3143516ca7a08418fc396dffbeb1d13c45d1e7f91e3e71244af00a3065b0f8"
+    },
+    {
+      "url": "models/custom/head.weights.bin",
+      "bytes": 147592,
+      "sha256": "7a032bd47ec3f3679a390884eb98e26cddd311e79680011a61ba349456b74f68"
+    },
+    {
+      "url": "models/custom/PROTOCOLO-v5.md",
+      "bytes": 3107,
+      "sha256": "e445fcaf1446f2b835ebfbd869abb9cbe0376def66d36690f72d12d3085e13be"
+    },
+    {
+      "url": "models/custom/report.json",
+      "bytes": 16450,
+      "sha256": "ef33920d57d4e61188c0290f1b402df44114dba117b0670983be40b3d10e95cb"
+    },
+    {
+      "url": "models/custom/training_history.json",
+      "bytes": 31471,
+      "sha256": "9eb89f483ade2cf0b85fa70a3f4c5853dbb00393ee68cebf5d57900a613c692d"
+    },
+    {
+      "url": "models/provenance.json",
+      "bytes": 6545,
+      "sha256": "1cf0df5f790db95d3c2a35235c198375d7edc7d1fd010b430e61ce8db93cd53f"
+    },
+    {
+      "url": "styles-2.0.css",
+      "bytes": 70088,
+      "sha256": "814af77b209975d2084a75338c9561696f71279cd3252b46190c67fdee449077"
+    },
+    {
+      "url": "THIRD_PARTY.md",
+      "bytes": 1789,
+      "sha256": "4164e8d5f07a094e4c77c319cabd07359780325eb00aa8fa7398dbdfdb1ecb01"
+    },
+    {
+      "url": "THIRD_PARTY_BIRDNET.txt",
+      "bytes": 1069,
+      "sha256": "4401f78367c336784ab11c40358b56fe4c42eaaea233578952a1025ee1c47893"
+    },
+    {
+      "url": "js/v11-fusion.js",
+      "bytes": 4282,
+      "sha256": "e6c1c1de559f614c8eb043ae341c7fc417b959f9e7ca13c28491c5f88d99dafd"
+    }
+  ],
+  "total_bytes": 62242953,
+  "version": "avescopio-2.0-20261212-v13-global11"
+}

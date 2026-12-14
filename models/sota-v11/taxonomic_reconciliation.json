@@ -1,0 +1,70 @@
+{
+  "version": "avescopio-global-v11-taxon-reconc-1.0",
+  "catalog_sha256": "aa376b29dbac82eb61d089847cbfb28de5fc38dfdffb68ece199d689aaa1c018",
+  "total_taxa": 11377,
+  "total_birds": 9788,
+  "dual_perch_and_bn3": 11063,
+  "bn3_only_birds": 314,
+  "geo3_exact": 10803,
+  "geo3_fallback": 1,
+  "geo3_missing": 573,
+  "synonyms_table": {
+    "psilorhinus morio": "cyanocorax morio",
+    "habia fuscicauda": "driophlox fuscicauda",
+    "habia rubica": "driophlox rubica",
+    "empidonax occidentalis": "empidonax difficilis",
+    "tyto furcata": "tyto alba",
+    "troglodytes hiemalis": "troglodytes hiemalis",
+    "atlapetes blancae": "atlapetes blancae",
+    "setophaga coronata auduboni": "setophaga coronata",
+    "cardellina pusilla": "cardellina pusilla"
+  },
+  "geo_fallbacks": {
+    "tyto furcata": "tyto alba",
+    "empidonax occidentalis": "empidonax difficilis"
+  },
+  "wabad_unique_species": 1192,
+  "wabad_direct_mapped": 1149,
+  "wabad_reconciled_via_synonyms": {
+    "empidonax occidentalis": {
+      "mapped_to": "empidonax difficilis",
+      "catalog_id": 3810
+    },
+    "habia fuscicauda": {
+      "mapped_to": "driophlox fuscicauda",
+      "catalog_id": 4743
+    },
+    "psilorhinus morio": {
+      "mapped_to": "cyanocorax morio",
+      "catalog_id": 3168
+    }
+  },
+  "wabad_unmapped_count": 40,
+  "wabad_unmapped_sample": [
+    "acanthis cabaret",
+    "accipiter haplochrous",
+    "anurolimnas viridis",
+    "brachypodius melanocephalos",
+    "bubulcus ibis",
+    "campethera nivosa",
+    "chrysococcyx lucidus",
+    "columba larvata",
+    "corvus monedula",
+    "dicaeum agile",
+    "dicrurus divaricatus",
+    "drepanoptila holosericea",
+    "dryobates fumigatus",
+    "dryobates passerinus",
+    "dryobates villosus",
+    "emberiza goslingi",
+    "emberiza schoeniclus",
+    "emberiza tahapisi",
+    "eopsaltria flaviventris",
+    "herpsilochmus sellowi",
+    "lanius corvinus",
+    "mirafra rufocinnamomea",
+    "neocossyphus fraseri",
+    "nesocharis shelleyi",
+    "oreolais rufogularis"
+  ]
+}

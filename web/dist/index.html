@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#F6FAF5" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0A1410" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="mori. (Almost Normal Labs): identifica aves y fauna sonora en tus grabaciones dentro del dispositivo y revisa cada intervalo.">
+  <title>mori. · Almost Normal Labs</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preload" href="fonts/dm-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/outfit-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles-2.0.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="mark" viewBox="0 0 64 64">
+    <rect x="7" y="40" width="4" height="8" rx="2" style="fill:var(--mark-back)"/>
+    <rect x="13" y="36" width="4" height="12" rx="2" style="fill:var(--mark-back)"/>
+    <rect x="19" y="30" width="4" height="18" rx="2" style="fill:var(--mark-back)"/>
+    <rect x="25" y="24" width="4" height="24" rx="2" style="fill:var(--mark-front)"/>
+    <rect x="31" y="22" width="4" height="26" rx="2" style="fill:var(--mark-front)"/>
+    <rect x="37" y="16" width="5" height="32" rx="2.5" style="fill:var(--mark-front)"/>
+    <rect x="44" y="26" width="4" height="22" rx="2" style="fill:var(--mark-front)"/>
+    <path d="M42 15.5 L50.5 19 L42 22.5 Z" style="fill:var(--mark-front)"/>
+    <circle cx="39.5" cy="20" r="1.2" style="fill:var(--mark-eye)"/>
+  </symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4.5 15v3a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 13v3M12 11v7M15 13.5v2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+  <symbol id="i-wave" viewBox="0 0 24 24"><path d="M3 12h1.5M7 8v8M11 4.5v15M15 8.5v7M19 10.5v3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+  <symbol id="i-bird" viewBox="0 0 24 24"><path d="M4 16c4 0 7-2 8.5-6.5C13.5 6.5 15.5 5 18 5l2.5 1.5L18 8c0 5-4 10-12 10z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9.5 18 8 21M13 16.5 12.5 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="4.8" cy="6.5" r="1.2" fill="currentColor"/><circle cx="4.8" cy="12" r="1.2" fill="currentColor"/><circle cx="4.8" cy="17.5" r="1.2" fill="currentColor"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="10" r="2.3" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-stack" viewBox="0 0 24 24"><rect x="4" y="9" width="16" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M6.5 6h11M9 3h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-cards" viewBox="0 0 24 24"><rect x="3.5" y="5" width="11" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M17.5 7.5 20 8.2c.7.2 1 .9.9 1.5l-2.8 10.4c-.2.7-.9 1-1.5.9l-2.6-.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M6.5 15.5l1.8-1c0-1.9 1.2-3.3 3-3.3.3-1 1.2-1.6 2.2-1.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-book"viewBox="0 0 24 24"><path d="M4 5.5C4 4.7 4.7 4 5.5 4H11v16H5.5C4.7 20 4 19.3 4 18.5ZM20 5.5c0-.8-.7-1.5-1.5-1.5H13v16h5.5c.8 0 1.5-.7 1.5-1.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+</svg>
+
+<main>
+  <header class="topbar">
+    <button id="brand-home" class="brand" type="button" aria-label="mori, ir a Escuchar"><svg class="mark" aria-hidden="true"><use href="#mark"/></svg><span>mori.</span></button>
+    <nav class="tabs" aria-label="Principal">
+      <button class="nav active" data-view="analysis" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#i-wave"/></svg><span>Escuchar</span></button>
+      <button class="nav" data-view="collection"><svg class="ico" aria-hidden="true"><use href="#i-bird"/></svg><span>Mis aves</span><b id="collection-count">0</b></button>
+      <button class="nav" data-view="notebook"><svg class="ico" aria-hidden="true"><use href="#i-list"/></svg><span>Salidas</span><b id="notebook-count">0</b></button>
+    </nav>
+  </header>
+
+  <section id="analysis-view" class="view">
+    <div id="workspace" class="workspace" data-mode="single">
+      <section class="panel capture-panel" aria-labelledby="capture-title">
+        <div class="listen-head">
+          <div class="listen-state"><span class="state-dot" aria-hidden="true"></span><span id="listen-greeting" class="listen-greeting">Hola</span></div>
+          <button id="site-chip" class="site-chip" type="button" aria-controls="settings-sheet" aria-expanded="false" title="Datos de la grabación"><svg aria-hidden="true"><use href="#i-pin"/></svg><span id="site-chip-text">Sin sitio</span></button>
+        </div>
+        <h1 id="capture-title" class="listen-title">¿Qué está cantando?</h1>
+        <div class="stage">
+          <div class="stage-idle" aria-hidden="true"><canvas id="stage-canvas"></canvas><div class="stage-axis"><span>12 kHz</span><span>6</span><span>0</span></div><p>El canto aparecerá aquí.</p></div>
+          <div id="audio-details" hidden>
+            <div class="file-info"><span class="file-icon" aria-hidden="true"><svg><use href="#i-file"/></svg></span><div class="file-text"><strong id="file-name"></strong><small id="file-meta"></small></div><button id="clear-btn" class="btn btn-ghost" aria-label="Quitar audio">Quitar</button></div>
+            <div class="visor">
+              <div class="visor-head"><span id="spectrogram-label">ESPECTROGRAMA · AUDIO COMPLETO</span><span class="visor-tools"><button id="spectrum-reset" class="btn-mini" type="button" hidden>← Ver todo</button></span></div>
+              <div class="visor-stage">
+                <div class="freq-axis" aria-hidden="true"><span>12</span><span>9</span><span>6</span><span>3</span><span>kHz</span></div>
+                <div class="visor-canvas" id="visor-canvas">
+                  <canvas id="spectrogram" height="170" aria-label="Espectrograma del audio. Haz clic para escuchar desde ese punto."></canvas>
+                  <div id="visor-band" class="visor-band" hidden></div>
+                  <div id="playhead" class="playhead" hidden></div>
+                </div>
+              </div>
+              <div class="time-axis" id="time-axis" aria-hidden="true"></div>
+              <div id="timeline" class="timeline" hidden></div>
+            </div>
+            <audio id="audio-player" controls></audio>
+            <div id="signal-quality" class="signal-quality"></div>
+            <small id="audio-attribution" class="attribution"></small>
+          </div>
+        </div>
+        <div class="analyze-row">
+          <button id="analyze-btn" class="btn btn-primary btn-block only-single" disabled><span>Identificar aves</span><span aria-hidden="true">→</span></button>
+          <button id="cancel-btn" class="btn btn-secondary btn-block" hidden>Cancelar</button>
+          <div id="progress-wrap" hidden><div class="progress-head"><span id="progress-text" class="small"></span><span id="progress-pct"></span></div><progress id="analysis-progress" max="100" value="0"></progress></div>
+        </div>
+        <div class="listen">
+          <button id="record-btn" class="listen-btn" type="button" aria-label="Escuchar"><i aria-hidden="true"></i><i aria-hidden="true"></i><span class="rec-core"><svg aria-hidden="true"><use href="#i-mic"/></svg></span></button>
+          <p class="listen-tap">Toca para escuchar</p>
+          <div class="listen-sec">
+            <label class="sec-btn" for="quick-file" title="Subir un audio y reconocerlo"><input id="quick-file" type="file" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a,.webm"><svg aria-hidden="true"><use href="#i-upload"/></svg><span>Subir audio</span></label>
+            <button id="mode-batch" class="sec-btn" type="button" title="Analizar varios audios en fila"><svg aria-hidden="true"><use href="#i-stack"/></svg><span>Varios audios</span></button>
+          </div>
+        </div>
+        <p class="listen-lede">Todo se analiza aquí, en tu dispositivo.</p>
+        <div class="listen-links">
+          <button id="example-btn" class="link-btn" type="button">Probar con un ejemplo</button>
+          <label class="dropzone" id="dropzone" for="audio-file">
+            <input id="audio-file" type="file" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a,.webm">
+            <span class="drop-icon" aria-hidden="true"><svg><use href="#i-upload"/></svg></span>
+            <span class="drop-text"><strong>o abre un audio para revisarlo antes</strong><span class="file-types">WAV · MP3 · FLAC · OGG · M4A · hasta 10 min</span></span>
+          </label>
+        </div>
+      </section>
+
+      <div id="message" role="status" aria-live="polite"></div>
+
+      <section id="settings-sheet" class="panel settings-panel" aria-labelledby="settings-title">
+        <div class="sheet-grab" aria-hidden="true"></div>
+        <div class="panel-heading"><h2 id="settings-title">Datos de la grabación</h2><button id="settings-close" type="button" class="btn-mini">Listo</button></div>
+        <p class="sheet-intro">Se guardan con cada salida. Puedes dejarlos vacíos.</p>
+        <div class="form-grid">
+          <label>Sitio<input id="site-name" placeholder="Ej. Cañón del Río Blanco" maxlength="120"></label>
+          <label>Fecha<input id="observation-date" type="date"></label>
+        </div>
+        <button id="more-options" type="button" class="link-btn more-toggle" aria-expanded="false" aria-controls="advanced-options">Más opciones</button>
+        <div id="advanced-options" class="advanced" hidden>
+          <div class="form-grid">
+            <label>Proyecto<input id="project-name" placeholder="Ej. Aves del bosque 2026" maxlength="200" list="project-options"></label>
+            <label>Investigador<input id="observer-name" placeholder="Nombre o iniciales" maxlength="200"></label>
+            <label>Hora<input id="observation-time" type="time"></label>
+            <label>Motor<select id="model-select"><option value="global">BirdNET 2.4 (global)</option><option value="custom">Avescopio MX v5 (16 especies · campo)</option></select></label>
+            <small id="model-hint" class="field-hint full"></small>
+            <label>Latitud (opcional)<input id="geo-lat" type="number" step="any" min="-90" max="90" placeholder="Ej. 19.51"></label>
+            <label>Longitud (opcional)<input id="geo-lon" type="number" step="any" min="-180" max="180" placeholder="Ej. -96.94"></label>
+            <div class="full"><button id="geo-locate" type="button" class="btn-mini">Usar mi ubicación</button> <button id="geo-clear" type="button" class="btn-mini" hidden>Quitar coordenadas</button></div>
+            <small id="geo-hint" class="field-hint full">Opcional: aplica el filtro geográfico y estacional sin conexión (BirdNET area-model) para ambos motores.</small>
+          </div>
+          <datalist id="project-options"></datalist>
+          <div class="threshold-label"><label for="threshold">Puntaje mínimo</label><output id="threshold-value">0.50</output></div>
+          <input id="threshold" type="range" min="0.1" max="0.95" step="0.05" value="0.5">
+          <div class="range-labels"><span>Más candidatos</span><span>Más exigente</span></div>
+        </div>
+      </section>
+
+      <section class="panel results-panel" aria-labelledby="results-title">
+        <div class="panel-heading"><h2 id="results-title">Resultados</h2><span id="result-count" class="count-tag">0 especies</span></div>
+        <div id="results-empty" class="empty-state"><p>Aquí aparecerán las aves candidatas. Escucha cada una y márcala como confirmada o descartada.</p></div>
+        <div id="results-content" hidden>
+          <div class="result-summary"><strong id="summary-species">0</strong><span class="summary-text"><span id="summary-label">especies candidatas</span><small id="summary-duration"></small></span><span class="review-tag">POR REVISAR</span></div>
+          <div class="review-progress"><div id="review-bar" class="review-bar" aria-hidden="true"></div><div class="review-row"><span id="review-text"></span><button id="next-pending" class="btn-mini" type="button">Siguiente por revisar ▷</button></div></div>
+          <div id="result-list"></div>
+          <div class="result-actions"><button id="save-btn" class="btn btn-primary">Guardar salida</button><button id="export-btn" class="btn btn-ghost">CSV ↓</button><button id="json-btn" class="btn btn-ghost">JSON ↓</button></div>
+          <p class="hint">El puntaje es una salida del modelo, no una probabilidad. Cada detección necesita tu revisión.</p>
+        </div>
+      </section>
+
+      <section id="home-collection" class="home-collection" aria-label="Tus aves recientes"></section>
+
+      <section class="panel batch-panel" aria-labelledby="batch-title">
+        <div class="panel-heading"><h2 id="batch-title">Varios audios</h2><button id="mode-single" type="button" class="link-btn">← Una sola grabación</button></div>
+        <p class="batch-intro">Añade hasta 30 audios. Se analizan uno por uno y cada uno queda como una salida, con los <button type="button" class="link-btn inline" data-open-settings>datos de la grabación</button> que tengas puestos.</p>
+        <div class="batch-actions"><label class="btn btn-secondary import-label" for="batch-files">＋ Añadir archivos<input id="batch-files" type="file" multiple accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a,.webm"></label><button id="batch-start" class="btn btn-primary" disabled>Iniciar cola →</button></div>
+        <div class="batch-controls"><button id="batch-pause" class="btn-mini" disabled>Pausar</button><button id="batch-cancel" class="btn-mini" disabled>Cancelar archivo actual</button><button id="batch-stop" class="btn-mini" disabled>Detener</button><button id="batch-retry" class="btn-mini" disabled>Reintentar fallidos</button><button id="batch-clear" class="btn-mini" disabled>Quitar terminados</button></div>
+        <div id="batch-summary" role="status" aria-live="polite">Sin archivos en la cola.</div>
+        <div id="batch-list"></div>
+      </section>
+    </div>
+    <div id="sheet-backdrop" class="sheet-backdrop" hidden></div>
+    <div class="offline-bar"><div id="offline-status" class="offline-status" role="status">Comprobando los archivos para uso sin conexión…</div><button id="offline-btn" class="btn-mini">↓ Preparar uso sin conexión</button></div>
+  </section>
+
+  <section id="notebook-view" class="view" hidden>
+    <div class="hero"><h1>Salidas</h1><p class="lede">Cada vez que escuchas se guarda una salida, con su audio y las aves que se oyeron.</p></div>
+    <button id="nb-tools-toggle" class="nb-tools-toggle" type="button" aria-expanded="false" aria-controls="nb-tools">Buscar, filtrar y totales</button>
+    <div id="nb-tools" class="nb-tools" hidden>
+    <div id="project-summary" class="project-summary"></div>
+    <div class="notebook-toolbar"><label class="search-field">Buscar<input id="notebook-search" type="search" placeholder="Sitio, archivo, especie o nota…"></label><label>Proyecto<select id="notebook-project"><option value="">Todos los proyectos</option></select></label><label>Revisión<select id="notebook-filter"><option value="all">Todos</option><option value="pending">Por revisar</option><option value="reviewed">Revisados</option><option value="confirmed">Con confirmadas</option><option value="empty">Sin detecciones</option></select></label></div>
+    </div>
+    <p id="concurrency-note" class="hint warn" hidden>Este navegador no coordina el guardado entre pestañas. Usa una sola pestaña de Avescopio para editar.</p>
+    <div class="notebook-status"><div id="notebook-summary" class="notebook-summary"></div><button id="notebook-refresh" class="btn-mini">↻ Actualizar</button></div>
+    <div id="notebook-message" role="status" aria-live="polite"></div>
+    <section id="notebook-player-wrap" class="evidence-player" hidden><strong id="notebook-player-name"></strong><audio id="notebook-player" controls></audio><small>Se reproduce desde la copia guardada en este navegador o desde el archivo que vinculaste. Nada se sube.</small></section>
+    <div id="notebook-list"></div>
+    <button id="notebook-more" class="btn btn-secondary btn-block" hidden>Mostrar más</button>
+    <div class="backup">
+      <h2>Respaldo y copias de audio</h2>
+      <p>Respalda tus salidas para no perderlas o pasarlas a otro dispositivo.</p>
+      <div class="notebook-actions"><button id="export-notebook" class="btn btn-primary">Respaldar (JSON) ↓</button><label class="btn btn-secondary import-label" for="import-notebook">↑ Restaurar<input id="import-notebook" type="file" accept="application/json,.json"></label><button id="export-notebook-csv" class="btn btn-ghost">CSV ↓</button></div>
+      <div class="vault"><p id="vault-status">Revisando las copias de audio…</p><button id="vault-clear" class="btn-mini" type="button" hidden>Borrar copias de audio</button></div>
+    </div>
+  </section>
+
+  <section id="collection-view" class="view" hidden>
+    <div id="collection-main">
+      <div class="c-head"><div><h1>Mis aves</h1><p id="collection-sub" class="c-sub"></p></div><div id="collection-ring" class="ring" style="--p:0" hidden><span></span></div></div>
+      <div id="collection-tools" class="c-bar">
+        <div id="collection-filter" class="seg" role="group" aria-label="Filtrar especies"><button type="button" data-filter="all" aria-pressed="true">Todas</button><button type="button" data-filter="found" aria-pressed="false">Tengo</button><button type="button" data-filter="missing" aria-pressed="false">Faltan</button><button type="button" data-filter="pending" aria-pressed="false">Revisar</button></div>
+        <button id="collection-layout" class="icon-btn" type="button" aria-label="Ver como lista"><svg aria-hidden="true"><use href="#i-list"/></svg></button>
+      </div>
+      <div id="collection-grid" class="c-grid"></div>
+      <section id="collection-others" class="c-others" hidden aria-labelledby="others-title"><h2 id="others-title">Otras aves</h2><p>BirdNET las reconoce, pero no tienen estampa en el álbum regional.</p><div id="others-chips" class="b-birds"></div></section>
+      <div id="collection-empty" class="collection-empty" hidden><svg class="hc-mark" aria-hidden="true"><use href="#mark"/></svg><h2>Aún no tienes aves</h2><p>Escucha o sube un audio. Cada ave que reconozcas aparecerá aquí con su canto, dónde y cuándo la oíste.</p><button id="collection-start" class="btn btn-primary" type="button">Escuchar mi primera ave</button></div>
+    </div>
+    <section id="species-detail" class="species-detail" hidden aria-label="Ficha de la especie">
+      <button id="species-back" class="link-btn back" type="button">← Mis aves</button>
+      <div id="species-player-wrap" class="evidence-player species-player" hidden><strong id="species-player-name"></strong><audio id="species-player" controls></audio></div>
+      <div id="species-detail-body"></div>
+    </section>
+  </section>
+
+  <section id="models-view" class="view" hidden>
+    <div class="hero"><h1>Acerca de mori.</h1><p class="lede">Qué motores usa, qué tan bien funcionan y sus límites.</p></div>
+    <article class="panel model-card meaning-card"><h2>Lo que significa un resultado</h2><p>Una detección es un candidato, no una identificación confirmada. Escucha el audio y considera distribución, hábitat y especies parecidas. El puntaje no es una probabilidad de presencia.</p><p>Licencias: código MIT; modelo BirdNET CC BY-NC-SA 4.0; cada grabación conserva autor y licencia; tipografías SIL OFL 1.1. Uso de investigación no comercial. <a href="THIRD_PARTY.md" target="_blank">Atribuciones ↗</a></p></article>
+    <div class="model-grid">
+      <article class="panel model-card"><span class="tag">Modelo base</span><h2>BirdNET 2.4</h2><p>Red preentrenada del equipo BirdNET con 6,522 etiquetas globales. Analiza ventanas de 3 s a 48 kHz. Su cobertura global no garantiza buen desempeño para todas las aves de México.</p><a href="https://zenodo.org/records/15050749" target="_blank" rel="noopener">Fuente y versión ↗</a></article>
+      <article class="panel model-card"><span class="tag tag-accent">Entrenado en este proyecto</span><h2>Avescopio MX v5</h2><p>Cabeza multi-etiqueta sigmoide anclada en BirdNET 2.4, entrenada con audio focal y paisajes sonoros multi-micrófono, con supresión competitiva de confusores y contexto temporal Etapa 2.</p><div id="training-status">El reporte de entrenamiento se cargará cuando esté disponible.</div></article>
+    </div>
+    <div id="species-table"></div>
+    <article class="panel model-card"><h2>Pendiente</h2><p>Probar en teléfonos físicos y validar con grabaciones mexicanas nuevas anotadas por especialistas. La confirmación con audios públicos no equivale a validar condiciones nuevas de campo.</p></article>
+  </section>
+
+  <footer><span class="foot-brand">mori. · almost normal labs</span><button class="nav foot-link" data-view="models">Acerca de los modelos</button><span id="engine-status">Motor listo para cargar</span></footer>
+</main>
+
+<div id="listen-overlay" class="listen-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="lo-title">
+  <div class="lo-body">
+    <div class="radar" id="lo-radar" aria-hidden="true"><i></i><i></i><i></i><span class="radar-core"><svg class="mark"><use href="#mark"/></svg></span></div>
+    <div id="lo-reveal" class="lo-reveal" hidden></div>
+    <p id="lo-eyebrow" class="lo-eyebrow"></p>
+    <h2 id="lo-title">Escuchando…</h2>
+    <p id="lo-text" class="lo-text"></p>
+    <span id="lo-clock" class="lo-clock">0:00</span>
+    <canvas id="lo-live" class="lo-live" aria-hidden="true"></canvas>
+    <div id="lo-progress" class="lo-progress" hidden><i></i></div>
+    <div id="lo-actions" class="lo-actions"></div>
+  </div>
+</div>
+<script src="js/notebook.js"></script>
+<script src="js/notebook-store.js"></script>
+<script src="js/audio-core.js"></script>
+<script src="js/batch-queue.js"></script>
+<script src="js/visor.js"></script>
+<script src="js/audio-vault.js"></script>
+<script src="app.js" defer></script>
+<script src="js/campaign-ui.js" defer></script>
+<script src="js/collection.js" defer></script>
+<script src="js/listen.js" defer></script>
+<script src="js/offline.js" defer></script>
+<script src="js/ui.js" defer></script>
+</body></html>

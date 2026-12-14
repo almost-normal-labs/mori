@@ -1,0 +1,18 @@
+﻿cff-version: 1.2.0
+title: "Mori Global v11: Calibrated Dual-Backbone Noisy-OR and Two-Stage Hierarchical Detection for 11,377-Taxa Bioacoustic Monitoring Across Six Continents"
+message: "If you use Mori Global v11, its calibrated fusion parameters, or its offline mobile pack builder, please cite this release."
+type: software
+authors:
+  - family-names: "Sandoval"
+    given-names: "Erick"
+    affiliation: "Almost Normal Labs"
+repository-code: "https://github.com/almost-normal-labs/mori"
+license: Apache-2.0
+version: "11.0.0"
+date-released: "2026-12-13"
+keywords:
+  - bioacoustics
+  - bird-sound-identification
+  - passive-acoustic-monitoring
+  - offline-mobile-ai
+  - apache-2.0

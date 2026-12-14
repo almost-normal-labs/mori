@@ -1,0 +1,28 @@
+{
+  "region": "europe",
+  "species_count": 633,
+  "license": "Apache-2.0",
+  "files": {
+    "avescopio-v11-bn3-europe-int8.onnx": {
+      "bytes": 28735473,
+      "mb": 28.74,
+      "sha256": "7db69646747ec79b329a5f5eecb5068fd550ad8e1c01dfe07396392baa9e1711"
+    },
+    "avescopio-v11-geomodel-europe-fp16.onnx": {
+      "bytes": 5098790,
+      "mb": 5.1,
+      "sha256": "913dd43cf21e525c700da56a71c1d847046c6f08180c59f7ffc47b2ab731cc08"
+    },
+    "labels_europe.json": {
+      "bytes": 203362,
+      "mb": 0.2,
+      "sha256": "85b38189bd12d2076a2b130ec773968c03d100c53484251693050c9ba7f27bd2"
+    },
+    "v11_fusion_params.json": {
+      "bytes": 6496,
+      "mb": 0.01,
+      "sha256": "b1e4b02a182e2c49ebb7c0f99458a0b289c44844043f64f39b1d61845a02e71b"
+    }
+  },
+  "total_mb": 34.04
+}

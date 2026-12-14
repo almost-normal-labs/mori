@@ -1,0 +1,13 @@
+﻿__pycache__/
+*.py[cod]
+.pytest_cache/
+*.onnx
+*.pt
+*.tflite
+*.npz
+*.mp3
+*.flac
+*.ogg
+*.m4a
+tmp/
+.env

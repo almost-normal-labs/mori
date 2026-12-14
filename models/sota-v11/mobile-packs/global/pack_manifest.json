@@ -1,0 +1,28 @@
+{
+  "region": "global",
+  "species_count": 11377,
+  "license": "Apache-2.0",
+  "files": {
+    "avescopio-v11-bn3-global-int8.onnx": {
+      "bytes": 86978727,
+      "mb": 86.98,
+      "sha256": "306b14eaa9a19d77380363919459ec1ca486fc93ee34dcfbfbf3ea6ed31fee66"
+    },
+    "avescopio-v11-geomodel-global-fp16.onnx": {
+      "bytes": 7181971,
+      "mb": 7.18,
+      "sha256": "66026b4cd6bbbf603d3cc39d76931c0b4dc3cbc463a6a43cab7df3c085098c48"
+    },
+    "labels_global.json": {
+      "bytes": 3751558,
+      "mb": 3.75,
+      "sha256": "510c1d5bdc7a5b04eb600375174f36dc64eacb994efbc3884a3554c257f17974"
+    },
+    "v11_fusion_params.json": {
+      "bytes": 6496,
+      "mb": 0.01,
+      "sha256": "b1e4b02a182e2c49ebb7c0f99458a0b289c44844043f64f39b1d61845a02e71b"
+    }
+  },
+  "total_mb": 97.92
+}
