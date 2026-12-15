@@ -94,10 +94,9 @@ def compute_disjoint_prototypes_np(p_emb, b_emb, probs, starts, ends, silent,
         median[ok] = np.nanmedian(np.where(allow[ok], sim[ok], np.nan), axis=1)
         spaces[m] = x, median
 
-    for j in range(c):
+    active_cols = np.flatnonzero((valid[:, None] & (p >= threshold)).sum(axis=0) >= 2)
+    for j in active_cols:
         eligible = valid & (p[:, j] >= threshold)
-        if eligible.sum() < 2:
-            continue
         def select(mask):
             # Admission always requires two disjoint votes even if the
             # configuration retains only the best exemplar.

@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
+import time
 
 import numpy as np
 
@@ -51,7 +52,9 @@ def _take(rows, idx):
 
 
 def _read(r, labeled=True):
-    if "cache" in r:
+    if "_data" in r:
+        data = r["_data"]
+    elif "cache" in r:
         data = load_cache(r["cache"], r.get("columns"))
         if labeled:
             data["y"] = np.load(r["labels"], allow_pickle=False)
@@ -65,8 +68,32 @@ def _read(r, labeled=True):
     return data
 
 
-def _calibrate(rows, max_cells=2_000_000):
+def _preload_rows(rows, max_ram_mb=3072, verbose=False):
+    """Load file-backed caches once into RAM to avoid repeated Drive/disk I/O."""
+    if not rows or "cache" not in rows[0] or "_data" in rows[0]:
+        return rows
+    t0 = time.perf_counter()
+    loaded, total_bytes = [], 0
+    for idx, row in enumerate(rows):
+        data = _read(row, labeled=True)
+        total_bytes += sum(v.nbytes for v in data.values() if isinstance(v, np.ndarray))
+        if total_bytes > max_ram_mb * 1024 * 1024:
+            if verbose:
+                print(f"[Mori v12] Dataset > {max_ram_mb} MB en RAM; usando lectura bajo demanda.", flush=True)
+            return rows
+        loaded.append(dict(row, _data=data, _row_id=idx))
+    if verbose:
+        print(f"[Mori v12] {len(loaded)} grabaciones precargadas en RAM ({total_bytes/1e6:.1f} MB en {time.perf_counter()-t0:.1f}s).", flush=True)
+    return loaded
+
+
+def _calibrate(rows, max_cells=500_000, cal_cache=None):
     # Bound CPU work per fit. Sample uniformly in time, independently of labels.
+    key = None
+    if cal_cache is not None and all("_row_id" in r for r in rows):
+        key = tuple(sorted(r["_row_id"] for r in rows))
+        if key in cal_cache:
+            return cal_cache[key]
     xx, yy, mm = [], [], []
     for row in rows:
         r = _read(row)
@@ -79,11 +106,14 @@ def _calibrate(rows, max_cells=2_000_000):
         mm.append(np.broadcast_to(r["coverage"], xx[-1].shape))
     y = np.concatenate(yy)
     prevalence = np.nansum(y, axis=0)/np.maximum(1, np.isfinite(y).sum(0))
-    return fit_expert_calibration_oof(np.concatenate(xx), y,
-                                      np.digitize(prevalence, [.001, .01, .1]), np.concatenate(mm))
+    fit = fit_expert_calibration_oof(np.concatenate(xx), y,
+                                     np.digitize(prevalence, [.001, .01, .1]), np.concatenate(mm))
+    if key is not None:
+        cal_cache[key] = fit
+    return fit
 
 
-def oof_calibrators(rows, k):
+def oof_calibrators(rows, k, cal_cache=None):
     params = [None]*len(rows)
     if len({r["site"] for r in rows}) == 1:
         # Deepest inner fold may contain one site. Use fixed identity calibration.
@@ -91,7 +121,7 @@ def oof_calibrators(rows, k):
         identity = fit_expert_calibration_oof(np.empty((0, c, 3)), np.empty((0, c)), np.zeros(c, int))
         return [identity]*len(rows)
     for train, val in grouped_folds(rows, k):
-        fit = _calibrate(_take(rows, train))
+        fit = _calibrate(_take(rows, train), cal_cache=cal_cache)
         for i in val:
             params[i] = fit
     return params
@@ -132,20 +162,32 @@ def _new_network(device):
                                 "temporal": m.MoriV12TemporalNet()}).to(device)
 
 
-def _train_temporal(rows, cfg):
-    """Feature files bound RAM to one recording. GPU sees one species batch + halo."""
+def _train_temporal(rows, cfg, cal_cache=None, label=None):
+    """Keep feature tensors in RAM when <2 GB (else disk mmap) and batch efficiently on GPU."""
     import torch
+    t0 = time.perf_counter()
     device = cfg["device"]
-    params = oof_calibrators(rows, cfg["folds"])
+    cal_folds = cfg.get("inner_folds", cfg["folds"])
+    params = oof_calibrators(rows, cal_folds, cal_cache=cal_cache)
     states = []
+    max_feat_bytes = 2 * 1024 * 1024 * 1024
     with TemporaryDirectory(prefix="mori-p1-") as temp:
-        paths = []
+        items, feat_bytes = [], 0
         for i, (row, cal) in enumerate(zip(rows, params)):
             r = _read(row)
-            path = Path(temp)/f"{i}.npy"
-            np.save(path, _features(r, cal).transpose(1, 0, 2).copy())
-            paths.append((path, r["y"].T.astype(np.float32)))
-            del r
+            feat = np.ascontiguousarray(_features(r, cal).transpose(1, 0, 2), dtype=np.float32)
+            y_mat = np.ascontiguousarray(r["y"].T, dtype=np.float32)
+            if feat_bytes + feat.nbytes <= max_feat_bytes:
+                items.append((feat, y_mat, False))
+                feat_bytes += feat.nbytes
+            else:
+                path = Path(temp)/f"{i}.npy"
+                np.save(path, feat)
+                items.append((path, y_mat, True))
+                del feat
+            if "_data" not in row:
+                del r
+        t_feat = time.perf_counter() - t0
         for seed in cfg["seeds"]:
             torch.manual_seed(seed)
             rng = np.random.default_rng(seed)
@@ -153,15 +195,17 @@ def _train_temporal(rows, cfg):
             opt = torch.optim.AdamW(net.parameters(), lr=.001)
             steps = 0
             for _ in range(cfg["epochs"]):
-                for i in rng.permutation(len(paths)):
-                    path, y = paths[i]
-                    x = np.load(path, mmap_mode="r")
+                for i in rng.permutation(len(items)):
+                    src_x, y, on_disk = items[i]
+                    x = np.load(src_x, mmap_mode="r") if on_disk else src_x
                     for src, core, dst in temporal_blocks(x.shape[1]):
-                        order = rng.permutation(len(x))
-                        for j in range(0, len(x), cfg["batch"]):
+                        x_blk = _tensor(x[:, src], device)
+                        y_blk = _tensor(y[:, dst], device)
+                        order = torch.randperm(x_blk.shape[0], device=device)
+                        for j in range(0, x_blk.shape[0], cfg["batch"]):
                             ids = order[j:j+cfg["batch"]]
-                            features = _tensor(x[ids, src], device)
-                            target = _tensor(y[ids, dst], device)
+                            features = x_blk[ids]
+                            target = y_blk[ids]
                             valid = features[:, core, 12:15].bool().any(-1) & target.isfinite()
                             if not valid.any():
                                 continue
@@ -173,12 +217,18 @@ def _train_temporal(rows, cfg):
                             torch.nn.utils.clip_grad_norm_(net.parameters(), 1., error_if_nonfinite=True)
                             opt.step()
                             steps += 1
-                    del x
+                        del x_blk, y_blk
+                    if on_disk:
+                        del x
             if not steps:
                 raise ValueError("No labeled non-silent training examples")
             states.append(net.cpu().state_dict())
             del opt, net
-    return _calibrate(rows), states
+        del items
+    cal = _calibrate(rows, cal_cache=cal_cache)
+    if label and cfg.get("verbose", False):
+        print(f"    {label}: {len(rows)} recs, feat={t_feat:.1f}s, total={time.perf_counter()-t0:.1f}s", flush=True)
+    return cal, states
 
 
 def presence_inputs(z, f, r):
@@ -331,42 +381,62 @@ PRESETS = {"inductive": ("inductive", 0.), "adaptive_half": ("adaptive", .5),
            "adaptive": ("adaptive", 1.)}
 
 
-def _cross_fit(rows, cfg):
+def _cross_fit(rows, cfg, cal_cache=None, prefix="inner"):
     """All head training examples are temporal predictions on excluded sites."""
     outputs = [None]*len(rows)
-    for fit, held in grouped_folds(rows, cfg["folds"]):
-        cal, states = _train_temporal(_take(rows, fit), cfg)
+    k = cfg.get("inner_folds", cfg["folds"])
+    splits = list(grouped_folds(rows, k))
+    for idx, (fit, held) in enumerate(splits, 1):
+        cal, states = _train_temporal(_take(rows, fit), cfg, cal_cache=cal_cache,
+                                      label=f"{prefix} {idx}/{len(splits)}")
         for i, out in zip(held, _predict(_take(rows, held), cal, states, cfg)):
             outputs[i] = out
     return outputs
 
 
-def train_v12(rows, output, *, device="cpu", seeds=(7, 19, 42), folds=5, epochs=10,
-              batch=16, loss="bce", protocols=("site", "continent"), dataset_id=None, catalog=None):
+def train_v12(rows, output, *, device="cpu", seeds=(7, 19, 42), folds=5, inner_folds=None, epochs=10,
+              batch=16, loss="bce", protocols=("site", "continent"), dataset_id=None, catalog=None,
+              verbose=True):
     """Outer folds score the entire stack. Refit on all development sites last.
     Preset selection is development-only. Do not include a sealed test site.
     """
     import torch
     if not seeds or min(batch, epochs) < 1 or not protocols:
         raise ValueError("Missing seeds, protocol, batch or epochs")
+    t_start = time.perf_counter()
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
-    cfg = dict(device=device, seeds=list(seeds), folds=folds, epochs=epochs, batch=batch, loss=loss)
-    manifest = dict(version="mori-v12-p1.1", features=list(FEATURES), config=cfg, protocols=list(protocols),
+    eff_inner = folds if inner_folds is None else inner_folds
+    cfg = dict(device=device, seeds=list(seeds), folds=folds, inner_folds=eff_inner,
+               epochs=epochs, batch=batch, loss=loss, verbose=verbose)
+    manifest_cfg = dict(device=device, seeds=list(seeds), folds=folds, inner_folds=eff_inner,
+                        epochs=epochs, batch=batch, loss=loss)
+    manifest = dict(version="mori-v12-p1.1", features=list(FEATURES), config=manifest_cfg, protocols=list(protocols),
                     dataset_id=dataset_id, catalog=catalog, columns=rows[0].get("columns"), metrics=[], block=128, halo=32,
                     sites=sorted({r["site"] for r in rows}), expert_dropout=.15)
+    work_rows = _preload_rows(rows, verbose=verbose)
+    cal_cache = {}
+    if verbose:
+        print(f"[Mori v12] Iniciando entrenamiento: {len(work_rows)} recs | sitios={len(manifest['sites'])} | "
+              f"protocols={list(protocols)} | folds={folds} (inner={eff_inner}) | epochs={epochs} | "
+              f"batch={batch} | seeds={list(seeds)} | device={device}", flush=True)
     site_oof = None
     for protocol in protocols:
-        all_oof = [None]*len(rows)
-        for fold, (fit, held) in enumerate(grouped_folds(rows, folds, protocol)):
-            train, test = _take(rows, fit), _take(rows, held)
+        all_oof = [None]*len(work_rows)
+        outer_splits = list(grouped_folds(work_rows, folds, protocol))
+        for fold, (fit, held) in enumerate(outer_splits):
+            t_fold = time.perf_counter()
+            train, test = _take(work_rows, fit), _take(work_rows, held)
             if len({r["site"] for r in train}) < 2:
                 raise ValueError("Nested presence OOF requires >=2 training sites per outer fold")
-            inner = _cross_fit(train, cfg)
+            if verbose:
+                held_sites = sorted({r["site"] for r in test})
+                print(f"[Mori v12] Protocolo={protocol} | Fold {fold+1}/{len(outer_splits)} | held={held_sites}", flush=True)
+            inner = _cross_fit(train, cfg, cal_cache=cal_cache, prefix=f"{protocol}-f{fold+1} inner")
             head = _fit_head(inner, cfg)
             ref = _reference(inner)
             del inner
-            cal, states = _train_temporal(train, cfg)
+            cal, states = _train_temporal(train, cfg, cal_cache=cal_cache, label=f"{protocol}-f{fold+1} outer")
             predictions = _predict(test, cal, states, cfg)
             for i, pred in zip(held, predictions):
                 all_oof[i] = pred
@@ -376,18 +446,26 @@ def train_v12(rows, output, *, device="cpu", seeds=(7, 19, 42), folds=5, epochs=
                 for preset, (track, strength) in PRESETS.items():
                     scores = decode_site(site_rows, head, ref, track, device, strength)
                     metrics[preset] = _metrics(site_rows, scores)
-                    for i, p in zip([i for i in held if rows[i]["site"] == site], scores):
+                    for i, p in zip([i for i in held if work_rows[i]["site"] == site], scores):
                         np.save(output/f"{protocol}-{i}-{preset}.npy", p)
                 manifest["metrics"].append(dict(protocol=protocol, fold=fold, site=site,
                                                 training_sites=sorted({r["site"] for r in train}),
                                                 scores=metrics))
+                if verbose:
+                    nll_i = metrics["inductive"]["nll"]
+                    nll_a = metrics["adaptive"]["nll"]
+                    r75_i = metrics["inductive"]["recall75"]
+                    print(f"    -> {site}: NLL ind={nll_i:.4f} adap={nll_a:.4f} | R@P75 ind={r75_i:.4f} "
+                          f"({time.perf_counter()-t_fold:.1f}s)", flush=True)
         if protocol == "site":
             site_oof = all_oof
     if site_oof is None:
-        site_oof = _cross_fit(rows, cfg)
+        site_oof = _cross_fit(work_rows, cfg, cal_cache=cal_cache, prefix="site-oof")
+    if verbose:
+        print(f"[Mori v12] Refit final sobre {len(work_rows)} grabaciones...", flush=True)
     head = _fit_head(site_oof, cfg)
     ref = _reference(site_oof)
-    cal, states = _train_temporal(rows, cfg)
+    cal, states = _train_temporal(work_rows, cfg, cal_cache=cal_cache, label="final-refit")
     nll = {k: float(np.mean([m["scores"][k]["nll"] for m in manifest["metrics"]])) for k in PRESETS}
     manifest.update(calibration=cal, adapter_reference=ref, presets=PRESETS, validation_nll=nll,
                     selected_preset=min(nll, key=nll.get))
@@ -396,6 +474,9 @@ def train_v12(rows, output, *, device="cpu", seeds=(7, 19, 42), folds=5, epochs=
     torch.save(dict(manifest=manifest, temporal=states, presence=head.cpu().state_dict()),
                output/"mori-v12-p1.pt")
     (output/"manifest.json").write_text(json.dumps(manifest, indent=2, allow_nan=False), encoding="utf-8")
+    if verbose:
+        elapsed = time.perf_counter() - t_start
+        print(f"[Mori v12] LISTO en {elapsed/60:.1f} min ({elapsed:.1f}s) | preset={manifest['selected_preset']} | NLL={nll}", flush=True)
     return manifest
 
 
@@ -406,11 +487,14 @@ def main():
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--seeds", type=int, nargs="+", default=[7, 19, 42])
     parser.add_argument("--folds", type=int, default=5)
+    parser.add_argument("--inner-folds", type=int, default=None)
     parser.add_argument("--epochs", type=int, default=10)
-    parser.add_argument("--batch", type=int, default=16)
+    parser.add_argument("--batch", type=int, default=256)
     parser.add_argument("--loss", choices=["bce", "asl"], default="bce")
     parser.add_argument("--protocols", nargs="+", choices=["site", "continent"], default=["site", "continent"])
+    parser.add_argument("--quiet", action="store_true")
     args = vars(parser.parse_args())
+    args["verbose"] = not args.pop("quiet")
     path = args.pop("dataset")
     dataset = json.loads(path.read_text(encoding="utf-8"))
     rows = dataset["records"]

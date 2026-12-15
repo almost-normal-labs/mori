@@ -64,8 +64,12 @@ USE_BIRDCODE = False  #@param {type:"boolean"}
 USE_DRIVE = True  #@param {type:"boolean"}
 DRIVE_FOLDER = "Mori_v12_Colab"  #@param {type:"string"}
 BN3_WINDOW_SEC = 3.0  #@param [3.0, 5.0] {type:"raw"}
-EPOCHS = 8  #@param {type:"integer"}
-SEEDS = [7, 19, 42]  # Pon [7] para una prueba todavía más rápida
+EPOCHS = 6 if MODO == "piloto" else 8
+SEEDS = [7] if MODO == "piloto" else [7, 19, 42]
+FOLDS = 3 if MODO == "piloto" else 5
+INNER_FOLDS = 2 if MODO == "piloto" else 3
+PROTOCOLS = ["site"] if MODO == "piloto" else ["site", "continent"]
+BATCH_TRAIN = 512  # Usa lotes grandes en GPU (25x más rápido que batch=32)
 
 MAX_WAVS_PER_SITE = 12 if MODO == "piloto" else None
 BATCH_EXTRACT = 16  # Sube a 32 en L4/A100 si quieres más velocidad
@@ -89,7 +93,8 @@ TEST_SITES = {
     "BUR":   "AF",  # Burkina Faso
 }
 
-print(f"Modo: {MODO} (max wavs/sitio={MAX_WAVS_PER_SITE}) | BirdCODE={USE_BIRDCODE} | epochs={EPOCHS} | seeds={SEEDS}")
+print(f"Modo: {MODO} (max wavs/sitio={MAX_WAVS_PER_SITE}) | BirdCODE={USE_BIRDCODE} | "
+      f"epochs={EPOCHS} | folds={FOLDS}/{INNER_FOLDS} | protocols={PROTOCOLS} | batch={BATCH_TRAIN} | seeds={SEEDS}")
 """
         ),
         md("## Paso 2 · GPU, repositorio `mori.`, dependencias y Google Drive"),
@@ -419,6 +424,11 @@ DATASET_JSON.write_text(json.dumps({
     "columns": FROZEN_COLS,
     "records": [{"site": r["site"], "continent": r["continent"], "cache": r["cache"], "labels": r["labels"]} for r in train_records],
 }, indent=2), encoding="utf-8")
+TEST_RECORDS_JSON = SAVE_ROOT / f"test_records_v12_{MODO}.json"
+TEST_RECORDS_JSON.write_text(json.dumps({
+    "columns": FROZEN_COLS,
+    "records": test_records,
+}, indent=2), encoding="utf-8")
 print(f"\\nExtracción lista: {len(train_records)} grabaciones de entrenamiento | {len(test_records)} de prueba reservada.")
 """
         ),
@@ -429,19 +439,34 @@ Ejecuta `scripts/v12/train_v12_oof.py` sobre los 6 sitios de desarrollo (`TRAIN_
 """
         ),
         code(
-            """import json, subprocess, sys
+            """import json, os, subprocess, sys
+
+_folds = globals().get("FOLDS", 3 if MODO == "piloto" else 5)
+_inner = globals().get("INNER_FOLDS", 2 if MODO == "piloto" else 3)
+_protos = globals().get("PROTOCOLS", ["site"] if MODO == "piloto" else ["site", "continent"])
+_batch = globals().get("BATCH_TRAIN", 512)
+_epochs = globals().get("EPOCHS", 6 if MODO == "piloto" else 8)
+_seeds = globals().get("SEEDS", [7] if MODO == "piloto" else [7, 19, 42])
 
 cmd = [
-    sys.executable, str(REPO_DIR / "scripts/v12/train_v12_oof.py"),
+    sys.executable, "-u", str(REPO_DIR / "scripts/v12/train_v12_oof.py"),
     str(DATASET_JSON), str(TRAIN_OUT),
     "--device", DEVICE,
-    "--epochs", str(EPOCHS),
-    "--folds", "5",
-    "--batch", "32",
-    "--seeds", *[str(s) for s in SEEDS],
+    "--epochs", str(_epochs),
+    "--folds", str(_folds),
+    "--inner-folds", str(_inner),
+    "--batch", str(_batch),
+    "--protocols", *_protos,
+    "--seeds", *[str(s) for s in _seeds],
 ]
-print("Ejecutando:", " ".join(cmd))
-subprocess.run(cmd, check=True)
+print("Ejecutando:", " ".join(cmd), flush=True)
+env = dict(os.environ, PYTHONUNBUFFERED="1")
+proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, env=env)
+for line in proc.stdout:
+    print(line, end="", flush=True)
+ret = proc.wait()
+if ret != 0:
+    raise subprocess.CalledProcessError(ret, cmd)
 
 manifest = json.loads((TRAIN_OUT / "manifest.json").read_text(encoding="utf-8"))
 print("\\n=== Resumen de entrenamiento OOF Mori v12 ===")
@@ -467,6 +492,11 @@ from scripts.v12.train_v12_oof import predict_site
 
 v11_params = json.loads((REPO_DIR / "models/sota-v11/v11_fusion_params.json").read_text(encoding="utf-8"))
 CKPT_V12 = TRAIN_OUT / "mori-v12-p1.pt"
+if "test_records" not in globals() or not test_records:
+    _tr_path = SAVE_ROOT / f"test_records_v12_{MODO}.json"
+    _tr_obj = json.loads(_tr_path.read_text(encoding="utf-8"))
+    FROZEN_COLS = _tr_obj["columns"]
+    test_records = _tr_obj["records"]
 
 site_reports = {}
 models_order = [
