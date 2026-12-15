@@ -72,20 +72,20 @@ def pair_site_caches_and_labels(caches: list[Path], lbls: list[Path], cols: list
             else:
                 contrast = 0.0
             dt = abs(mt_l - mt_c)
-            score[i, j] = contrast + 0.05 * float(np.exp(-dt / 120.0))
+            # In Paso 5, labels are saved <2s after manifest.json for the exact same recording.
+            time_bonus = 25.0 * float(np.exp(-dt / 8.0)) if dt <= 60.0 else 0.0
+            score[i, j] = time_bonus + contrast
 
     row_ind, col_ind = linear_sum_assignment(-score)
     pairs = []
-    margins = []
+    dts = []
     for i, j in zip(row_ind, col_ind):
         if score[i, j] < -1e8:
             raise ValueError(f"Could not match cache {caches[i].name} to any label matrix with same shape")
-        best_other = max((score[i, k] for k in range(n) if k != j), default=-1e9)
-        if (lbl_data[j][1] == 1).any() and best_other > -1e8:
-            margins.append(score[i, j] - best_other)
+        dts.append(abs(lbl_data[j][2] - cache_data[i][3]))
         pairs.append((cache_data[i][0], cache_data[i][1], lbl_data[j][0], lbl_data[j][1]))
-    min_margin = float(min(margins)) if margins else 0.0
-    return pairs, min_margin
+    max_dt = float(max(dts)) if dts else 0.0
+    return pairs, max_dt
 
 
 def eval_from_y_matrices(probs_files: list[np.ndarray], y_files: list[np.ndarray], th: float = 0.50) -> dict:
@@ -190,8 +190,8 @@ def evaluate_cached_sites(save_root: Path, modo: str = "piloto", device: str = "
         if not lbls or not caches:
             print(f"[AVISO] Saltando {site}: {len(caches)} caches, {len(lbls)} labels", flush=True)
             continue
-        pairs, min_margin = pair_site_caches_and_labels(caches, lbls, cols)
-        print(f"\n=== {site} ({len(pairs)} wavs | emparejamiento margen mín={min_margin:+.2f}) ===", flush=True)
+        pairs, max_dt = pair_site_caches_and_labels(caches, lbls, cols)
+        print(f"\n=== {site} ({len(pairs)} wavs | emparejamiento Δt máx={max_dt:.1f}s) ===", flush=True)
 
         v12_rows = [{"site": site, "cache": str(c)} for c, _, _, _ in pairs]
         preds_by_model = {m: [] for m in models_order}

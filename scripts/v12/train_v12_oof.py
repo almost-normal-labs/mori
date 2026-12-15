@@ -105,9 +105,10 @@ def _calibrate(rows, max_cells=500_000, cal_cache=None):
         yy.append(r["y"][ids])
         mm.append(np.broadcast_to(r["coverage"], xx[-1].shape))
     y = np.concatenate(yy)
-    prevalence = np.nansum(y, axis=0)/np.maximum(1, np.isfinite(y).sum(0))
-    fit = fit_expert_calibration_oof(np.concatenate(xx), y,
-                                     np.digitize(prevalence, [.001, .01, .1]), np.concatenate(mm))
+    # Species-agnostic calibration: one shared (temperature, bias) per expert.
+    # Avoids boosting training-site species or penalizing unseen-continent endemics.
+    groups = np.zeros(y.shape[1], dtype=int)
+    fit = fit_expert_calibration_oof(np.concatenate(xx), y, groups, np.concatenate(mm))
     if key is not None:
         cal_cache[key] = fit
     return fit
@@ -192,7 +193,9 @@ def _train_temporal(rows, cfg, cal_cache=None, label=None):
             torch.manual_seed(seed)
             rng = np.random.default_rng(seed)
             net = _new_network(device)
-            opt = torch.optim.AdamW(net.parameters(), lr=.001)
+            lr = .002 if cfg["batch"] >= 256 else .001
+            opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=.01)
+            sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(1, cfg["epochs"]), eta_min=1e-4)
             steps = 0
             for _ in range(cfg["epochs"]):
                 for i in rng.permutation(len(items)):
@@ -220,6 +223,7 @@ def _train_temporal(rows, cfg, cal_cache=None, label=None):
                         del x_blk, y_blk
                     if on_disk:
                         del x
+                sched.step()
             if not steps:
                 raise ValueError("No labeled non-silent training examples")
             states.append(net.cpu().state_dict())
@@ -293,7 +297,8 @@ def _fit_head(oof, cfg):
     import torch
     torch.manual_seed(cfg["seeds"][0])
     head = build_torch_v12_modules().MoriV12PresenceHead().to(cfg["device"])
-    opt = torch.optim.AdamW(head.parameters(), lr=.003)
+    opt = torch.optim.AdamW(head.parameters(), lr=.003, weight_decay=.01)
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(1, cfg["epochs"]), eta_min=3e-4)
     x, y = [], []
     for rec in oof:
         known = rec["mask"] & np.isfinite(rec["y"])
@@ -309,6 +314,7 @@ def _fit_head(oof, cfg):
             opt.zero_grad(set_to_none=True)
             loss.backward()
             opt.step()
+        sched.step()
     return head.eval()
 
 

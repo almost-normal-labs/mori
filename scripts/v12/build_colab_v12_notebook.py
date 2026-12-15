@@ -64,8 +64,8 @@ USE_BIRDCODE = False  #@param {type:"boolean"}
 USE_DRIVE = True  #@param {type:"boolean"}
 DRIVE_FOLDER = "Mori_v12_Colab"  #@param {type:"string"}
 BN3_WINDOW_SEC = 3.0  #@param [3.0, 5.0] {type:"raw"}
-EPOCHS = 6 if MODO == "piloto" else 8
-SEEDS = [7] if MODO == "piloto" else [7, 19, 42]
+EPOCHS = 10
+SEEDS = [7, 19, 42]
 FOLDS = 3 if MODO == "piloto" else 5
 INNER_FOLDS = 2 if MODO == "piloto" else 3
 PROTOCOLS = ["site"] if MODO == "piloto" else ["site", "continent"]
@@ -164,7 +164,7 @@ def download_verified(url, dst, alg=None, expected=None):
             dst.unlink()
     part = dst.with_suffix(dst.suffix + ".part")
     print(f"Descargando {dst.name}...")
-    subprocess.run(["curl", "-fL", "-sS", "--retry", "5", "--retry-delay", "2", "-o", str(part), url], check=True)
+    subprocess.run(["curl", "-fL", "-sS", "--retry", "5", "--retry-all-errors", "--retry-delay", "5", "-o", str(part), url], check=True)
     if alg is not None:
         verify_hash(part, alg, expected)
     part.replace(dst)
@@ -289,6 +289,8 @@ else:
         sdir = WABAD_DIR / site
         wavs = sorted(list(sdir.rglob("*.wav")) + list(sdir.rglob("*.WAV")) + list(sdir.rglob("*.flac")))
         if not wavs:
+            import time as _time
+            _time.sleep(1.5)
             zpath = download_verified(f"{ZENODO_WABAD}/{site}.zip/content", WABAD_DIR / f"{site}.zip")
             sdir.mkdir(parents=True, exist_ok=True)
             with zipfile.ZipFile(zpath) as zf:
@@ -461,8 +463,8 @@ _folds = globals().get("FOLDS", 3 if MODO == "piloto" else 5)
 _inner = globals().get("INNER_FOLDS", 2 if MODO == "piloto" else 3)
 _protos = globals().get("PROTOCOLS", ["site"] if MODO == "piloto" else ["site", "continent"])
 _batch = globals().get("BATCH_TRAIN", 512)
-_epochs = globals().get("EPOCHS", 6 if MODO == "piloto" else 8)
-_seeds = globals().get("SEEDS", [7] if MODO == "piloto" else [7, 19, 42])
+_epochs = globals().get("EPOCHS", 10)
+_seeds = globals().get("SEEDS", [7, 19, 42])
 
 cmd = [
     sys.executable, "-u", str(REPO_DIR / "scripts/v12/train_v12_oof.py"),
