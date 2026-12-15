@@ -271,23 +271,31 @@ print(f"Catálogo canónico v12 listo: {len(catalog):,} taxones | "
       f"BirdCODE={sum(r['has_birdcode'] for r in catalog):,} | Geo={sum(r['has_geo3'] for r in catalog):,}")
 
 # 2. Descargar metadatos, anotaciones y ZIPs de WABAD v4 (Zenodo 20513304)
-ZENODO_WABAD = "https://zenodo.org/api/records/20513304/files"
-META_CSV = download_verified(f"{ZENODO_WABAD}/Metadata.csv/content", WABAD_DIR / "Metadata.csv")
-ANN_CSV  = download_verified(f"{ZENODO_WABAD}/{quote('Pooled annotations.csv')}/content", WABAD_DIR / "Pooled annotations.csv")
-
+# Si ya existen los datos procesados en Drive, saltamos Zenodo por completo!
+DATASET_JSON = SAVE_ROOT / f"dataset_v12_{MODO}.json"
+SKIP_WABAD_DOWNLOAD = DATASET_JSON.exists() and (SAVE_ROOT / f"labels_{MODO}").exists()
 ALL_SITES = {**TRAIN_SITES, **TEST_SITES}
 SITE_AUDIO_DIRS = {}
-for site in ALL_SITES:
-    sdir = WABAD_DIR / site
-    wavs = sorted(list(sdir.rglob("*.wav")) + list(sdir.rglob("*.WAV")) + list(sdir.rglob("*.flac")))
-    if not wavs:
-        zpath = download_verified(f"{ZENODO_WABAD}/{site}.zip/content", WABAD_DIR / f"{site}.zip")
-        sdir.mkdir(parents=True, exist_ok=True)
-        with zipfile.ZipFile(zpath) as zf:
-            zf.extractall(sdir)
+if SKIP_WABAD_DOWNLOAD:
+    print(f"OK: {DATASET_JSON.name} ya existe en Drive -> saltando descarga de WABAD/Zenodo.")
+else:
+    ZENODO_WABAD = "https://zenodo.org/api/records/20513304/files"
+    WABAD_META_DIR = SAVE_ROOT / "wabad_meta"
+    WABAD_META_DIR.mkdir(parents=True, exist_ok=True)
+    META_CSV = download_verified(f"{ZENODO_WABAD}/Metadata.csv/content", WABAD_META_DIR / "Metadata.csv")
+    ANN_CSV  = download_verified(f"{ZENODO_WABAD}/{quote('Pooled annotations.csv')}/content", WABAD_META_DIR / "Pooled annotations.csv")
+
+    for site in ALL_SITES:
+        sdir = WABAD_DIR / site
         wavs = sorted(list(sdir.rglob("*.wav")) + list(sdir.rglob("*.WAV")) + list(sdir.rglob("*.flac")))
-    SITE_AUDIO_DIRS[site] = wavs
-    print(f"  {site:6s} ({ALL_SITES[site]}): {len(wavs)} audios disponibles")
+        if not wavs:
+            zpath = download_verified(f"{ZENODO_WABAD}/{site}.zip/content", WABAD_DIR / f"{site}.zip")
+            sdir.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(zpath) as zf:
+                zf.extractall(sdir)
+            wavs = sorted(list(sdir.rglob("*.wav")) + list(sdir.rglob("*.WAV")) + list(sdir.rglob("*.flac")))
+        SITE_AUDIO_DIRS[site] = wavs
+        print(f"  {site:6s} ({ALL_SITES[site]}): {len(wavs)} audios disponibles")
 """
         ),
         md(
@@ -311,125 +319,133 @@ from scripts.v11.exp1_2_moe_hierarchical_v11 import clean_boxes
 from scripts.v12.extract_v12_features import extract_recording, file_digest, load_cache
 from scripts.v12.birdcode_adapter import BirdCodeAdapter, SR
 
-# Leer coordenadas y anotaciones de WABAD
-meta_rows = list(csv.DictReader(META_CSV.read_text(encoding="latin-1").splitlines()))
-site_coords = {r["Site ID"].strip().rstrip("*"): (float(r["Latitude"]), float(r["Longitude"])) for r in meta_rows}
-
-cat_by_key = {taxon_key(r["scientific"]): r["id"] for r in catalog}
-syn_low = {taxon_key(k): taxon_key(v) for k, v in synonyms.items() if isinstance(v, str)}
-
-ann_by_site = collections.defaultdict(lambda: collections.defaultdict(lambda: collections.defaultdict(list)))
-with open(ANN_CSV, encoding="latin-1") as f:
-    for r in csv.DictReader(f):
-        st = r["Site"].strip().rstrip("*")
-        if st not in ALL_SITES:
-            continue
-        stem = pathlib.Path(r["Recording"].strip()).stem.lower()
-        sp = taxon_key(r["Species"])
-        cid = cat_by_key.get(sp, cat_by_key.get(syn_low.get(sp, ""), -1))
-        if cid >= 0:
-            ann_by_site[st][stem][cid].append((float(r["Begin_Time_(s)"]), float(r["End_Time_(s)"])))
-
-# Seleccionar subconjunto de especies activas + distractores geográficos de los sitios de entrenamiento
-# (mantiene RAM y disco ligeros sin consultar jamás las etiquetas de TEST_SITES!)
-train_ann_ids = set()
-for st in TRAIN_SITES:
-    for d in ann_by_site[st].values():
-        train_ann_ids.update(d.keys())
-
-providers = [p for p in ("CUDAExecutionProvider", "CPUExecutionProvider") if p in ort.get_available_providers()]
-print("ONNX Runtime providers:", providers)
-
-# Agregamos especies con presencia anual >= 0.03 en cualquiera de los sitios (vía GeoModel 48 semanas)
-from avescopio.p0_core import geo_annual_occurrence
-geo_sess = ort.InferenceSession(str(GEO3_ONNX), providers=["CPUExecutionProvider"])
-g_in, g_out = geo_sess.get_inputs()[0].name, geo_sess.get_outputs()[0].name
-g_idx_all = np.array([r["geo3_idx"] for r in catalog], dtype=np.int64)
-has_g_all = g_idx_all >= 0
-geo_union = set()
-for st in ALL_SITES:
-    lat, lon = site_coords[st]
-    occ_y = geo_annual_occurrence(geo_sess, g_in, g_out, lat, lon, agg="max")
-    occ_c = np.where(has_g_all, occ_y[np.maximum(g_idx_all, 0)], 0.0)
-    geo_union.update(np.flatnonzero(occ_c >= 0.01).tolist())
-del geo_sess
-
-# Columnas congeladas (sin mirar etiquetas de test!)
-FROZEN_COLS = sorted(train_ann_ids | geo_union)
-if len(FROZEN_COLS) > 1500:
-    rest = [c for c in FROZEN_COLS if c not in train_ann_ids]
-    FROZEN_COLS = sorted(list(train_ann_ids) + rest[:max(0, 1500 - len(train_ann_ids))])
-col_to_loc = {cid: i for i, cid in enumerate(FROZEN_COLS)}
-print(f"Columnas congeladas para entrenamiento/prueba: {len(FROZEN_COLS)} especies")
-
-# Fábricas secuenciales (solo 1 modelo en GPU a la vez -> cero OOM incluso en T4!)
-model_ids = {
-    "perch": file_digest(PERCH_ONNX),
-    "bn3":   file_digest(BN3_ONNX),
-    "geo3":  file_digest(GEO3_ONNX),
-}
-factories = {
-    "perch": lambda: ort.InferenceSession(str(PERCH_ONNX), providers=providers),
-    "bn3":   lambda: ort.InferenceSession(str(BN3_ONNX), providers=providers),
-    "geo3":  lambda: ort.InferenceSession(str(GEO3_ONNX), providers=["CPUExecutionProvider"]),
-}
-if USE_BIRDCODE and BC_DIR is not None:
-    model_ids["birdcode"] = ["avex", "EarthSpeciesProject/sed-birdcode"]
-    factories["birdcode"] = lambda: BirdCodeAdapter("avex", BC_DIR, device=DEVICE)
-
-LABELS_DIR = SAVE_ROOT / f"labels_{MODO}"
-LABELS_DIR.mkdir(parents=True, exist_ok=True)
-train_records, test_records = [], []
-
-for site, continent in ALL_SITES.items():
-    lat, lon = site_coords[site]
-    wav_by_low = {w.stem.lower(): w for w in SITE_AUDIO_DIRS[site]}
-    stems = [s for s in sorted(ann_by_site[site]) if s in wav_by_low]
-    if MAX_WAVS_PER_SITE is not None:
-        stems = stems[:MAX_WAVS_PER_SITE]
-    print(f"\\nExtrayendo {site} ({continent}): {len(stems)} grabaciones...")
-    for stem in tqdm(stems, desc=site):
-        wav, sr = sf.read(str(wav_by_low[stem]), dtype="float32", always_2d=True)
-        wav = wav.mean(axis=1)
-        if sr != SR:
-            d = gcd(sr, SR)
-            wav = resample_poly(wav, SR // d, sr // d).astype("float32")
-        cache_path = extract_recording(
-            wav, catalog, CACHE_DIR, factories, model_ids, lat, lon,
-            hop=1.5, bn3_window_sec=float(BN3_WINDOW_SEC), batch_size=BATCH_EXTRACT, block=128,
-        )
-        grid = np.load(cache_path / "grid.npz")
-        starts_s = grid["starts"].astype("float32") / SR
-        ends_s = grid["ends"].astype("float32") / SR
-        loc_boxes = {col_to_loc[cid]: bl for cid, bl in ann_by_site[site][stem].items() if cid in col_to_loc}
-        loc_boxes, _ = clean_boxes(loc_boxes)
-        y_mat = label_windows_from_boxes(starts_s, ends_s, loc_boxes, len(FROZEN_COLS), adaptive=True).astype("float32")
-        lbl_path = LABELS_DIR / f"{site}_{stem}.npy"
-        np.save(lbl_path, y_mat)
-        entry = {
-            "site": site,
-            "continent": continent,
-            "stem": stem,
-            "cache": str(cache_path),
-            "labels": str(lbl_path),
-            "boxes": {str(k): v for k, v in loc_boxes.items()},
-        }
-        if site in TRAIN_SITES:
-            train_records.append(entry)
-        else:
-            test_records.append(entry)
-
 DATASET_JSON = SAVE_ROOT / f"dataset_v12_{MODO}.json"
-DATASET_JSON.write_text(json.dumps({
-    "columns": FROZEN_COLS,
-    "records": [{"site": r["site"], "continent": r["continent"], "cache": r["cache"], "labels": r["labels"]} for r in train_records],
-}, indent=2), encoding="utf-8")
-TEST_RECORDS_JSON = SAVE_ROOT / f"test_records_v12_{MODO}.json"
-TEST_RECORDS_JSON.write_text(json.dumps({
-    "columns": FROZEN_COLS,
-    "records": test_records,
-}, indent=2), encoding="utf-8")
-print(f"\\nExtracción lista: {len(train_records)} grabaciones de entrenamiento | {len(test_records)} de prueba reservada.")
+if globals().get("SKIP_WABAD_DOWNLOAD", False) and DATASET_JSON.exists():
+    _ds_cached = json.loads(DATASET_JSON.read_text(encoding="utf-8"))
+    FROZEN_COLS = _ds_cached["columns"]
+    train_records = _ds_cached["records"]
+    _tr_json = SAVE_ROOT / f"test_records_v12_{MODO}.json"
+    test_records = json.loads(_tr_json.read_text(encoding="utf-8"))["records"] if _tr_json.exists() else []
+    print(f"OK (caché en Drive): {len(train_records)} grabaciones de entrenamiento listas sin re-extraer.")
+else:
+    # Leer coordenadas y anotaciones de WABAD
+    meta_rows = list(csv.DictReader(META_CSV.read_text(encoding="latin-1").splitlines()))
+    site_coords = {r["Site ID"].strip().rstrip("*"): (float(r["Latitude"]), float(r["Longitude"])) for r in meta_rows}
+
+    cat_by_key = {taxon_key(r["scientific"]): r["id"] for r in catalog}
+    syn_low = {taxon_key(k): taxon_key(v) for k, v in synonyms.items() if isinstance(v, str)}
+
+    ann_by_site = collections.defaultdict(lambda: collections.defaultdict(lambda: collections.defaultdict(list)))
+    with open(ANN_CSV, encoding="latin-1") as f:
+        for r in csv.DictReader(f):
+            st = r["Site"].strip().rstrip("*")
+            if st not in ALL_SITES:
+                continue
+            stem = pathlib.Path(r["Recording"].strip()).stem.lower()
+            sp = taxon_key(r["Species"])
+            cid = cat_by_key.get(sp, cat_by_key.get(syn_low.get(sp, ""), -1))
+            if cid >= 0:
+                ann_by_site[st][stem][cid].append((float(r["Begin_Time_(s)"]), float(r["End_Time_(s)"])))
+
+    # Seleccionar subconjunto de especies activas + distractores geográficos de los sitios de entrenamiento
+    # (mantiene RAM y disco ligeros sin consultar jamás las etiquetas de TEST_SITES!)
+    train_ann_ids = set()
+    for st in TRAIN_SITES:
+        for d in ann_by_site[st].values():
+            train_ann_ids.update(d.keys())
+
+    providers = [p for p in ("CUDAExecutionProvider", "CPUExecutionProvider") if p in ort.get_available_providers()]
+    print("ONNX Runtime providers:", providers)
+
+    # Agregamos especies con presencia anual >= 0.01 en cualquiera de los sitios (vía GeoModel 48 semanas)
+    from avescopio.p0_core import geo_annual_occurrence
+    geo_sess = ort.InferenceSession(str(GEO3_ONNX), providers=["CPUExecutionProvider"])
+    g_in, g_out = geo_sess.get_inputs()[0].name, geo_sess.get_outputs()[0].name
+    g_idx_all = np.array([r["geo3_idx"] for r in catalog], dtype=np.int64)
+    has_g_all = g_idx_all >= 0
+    geo_union = set()
+    for st in ALL_SITES:
+        lat, lon = site_coords[st]
+        occ_y = geo_annual_occurrence(geo_sess, g_in, g_out, lat, lon, agg="max")
+        occ_c = np.where(has_g_all, occ_y[np.maximum(g_idx_all, 0)], 0.0)
+        geo_union.update(np.flatnonzero(occ_c >= 0.01).tolist())
+    del geo_sess
+
+    # Columnas congeladas (sin mirar etiquetas de test!)
+    FROZEN_COLS = sorted(train_ann_ids | geo_union)
+    if len(FROZEN_COLS) > 1500:
+        rest = [c for c in FROZEN_COLS if c not in train_ann_ids]
+        FROZEN_COLS = sorted(list(train_ann_ids) + rest[:max(0, 1500 - len(train_ann_ids))])
+    col_to_loc = {cid: i for i, cid in enumerate(FROZEN_COLS)}
+    print(f"Columnas congeladas para entrenamiento/prueba: {len(FROZEN_COLS)} especies")
+
+    # Fábricas secuenciales (solo 1 modelo en GPU a la vez -> cero OOM incluso en T4!)
+    model_ids = {
+        "perch": file_digest(PERCH_ONNX),
+        "bn3":   file_digest(BN3_ONNX),
+        "geo3":  file_digest(GEO3_ONNX),
+    }
+    factories = {
+        "perch": lambda: ort.InferenceSession(str(PERCH_ONNX), providers=providers),
+        "bn3":   lambda: ort.InferenceSession(str(BN3_ONNX), providers=providers),
+        "geo3":  lambda: ort.InferenceSession(str(GEO3_ONNX), providers=["CPUExecutionProvider"]),
+    }
+    if USE_BIRDCODE and BC_DIR is not None:
+        model_ids["birdcode"] = ["avex", "EarthSpeciesProject/sed-birdcode"]
+        factories["birdcode"] = lambda: BirdCodeAdapter("avex", BC_DIR, device=DEVICE)
+
+    LABELS_DIR = SAVE_ROOT / f"labels_{MODO}"
+    LABELS_DIR.mkdir(parents=True, exist_ok=True)
+    train_records, test_records = [], []
+
+    for site, continent in ALL_SITES.items():
+        lat, lon = site_coords[site]
+        wav_by_low = {w.stem.lower(): w for w in SITE_AUDIO_DIRS[site]}
+        stems = [s for s in sorted(ann_by_site[site]) if s in wav_by_low]
+        if MAX_WAVS_PER_SITE is not None:
+            stems = stems[:MAX_WAVS_PER_SITE]
+        print(f"\\nExtrayendo {site} ({continent}): {len(stems)} grabaciones...")
+        for stem in tqdm(stems, desc=site):
+            wav, sr = sf.read(str(wav_by_low[stem]), dtype="float32", always_2d=True)
+            wav = wav.mean(axis=1)
+            if sr != SR:
+                d = gcd(sr, SR)
+                wav = resample_poly(wav, SR // d, sr // d).astype("float32")
+            cache_path = extract_recording(
+                wav, catalog, CACHE_DIR, factories, model_ids, lat, lon,
+                hop=1.5, bn3_window_sec=float(BN3_WINDOW_SEC), batch_size=BATCH_EXTRACT, block=128,
+            )
+            grid = np.load(cache_path / "grid.npz")
+            starts_s = grid["starts"].astype("float32") / SR
+            ends_s = grid["ends"].astype("float32") / SR
+            loc_boxes = {col_to_loc[cid]: bl for cid, bl in ann_by_site[site][stem].items() if cid in col_to_loc}
+            loc_boxes, _ = clean_boxes(loc_boxes)
+            y_mat = label_windows_from_boxes(starts_s, ends_s, loc_boxes, len(FROZEN_COLS), adaptive=True).astype("float32")
+            lbl_path = LABELS_DIR / f"{site}_{stem}.npy"
+            np.save(lbl_path, y_mat)
+            entry = {
+                "site": site,
+                "continent": continent,
+                "stem": stem,
+                "cache": str(cache_path),
+                "labels": str(lbl_path),
+                "boxes": {str(k): v for k, v in loc_boxes.items()},
+            }
+            if site in TRAIN_SITES:
+                train_records.append(entry)
+            else:
+                test_records.append(entry)
+
+    DATASET_JSON.write_text(json.dumps({
+        "columns": FROZEN_COLS,
+        "records": [{"site": r["site"], "continent": r["continent"], "cache": r["cache"], "labels": r["labels"]} for r in train_records],
+    }, indent=2), encoding="utf-8")
+    TEST_RECORDS_JSON = SAVE_ROOT / f"test_records_v12_{MODO}.json"
+    TEST_RECORDS_JSON.write_text(json.dumps({
+        "columns": FROZEN_COLS,
+        "records": test_records,
+    }, indent=2), encoding="utf-8")
+    print(f"\\nExtracción lista: {len(train_records)} grabaciones de entrenamiento | {len(test_records)} de prueba reservada.")
 """
         ),
         md(
@@ -492,93 +508,101 @@ from scripts.v12.train_v12_oof import predict_site
 
 v11_params = json.loads((REPO_DIR / "models/sota-v11/v11_fusion_params.json").read_text(encoding="utf-8"))
 CKPT_V12 = TRAIN_OUT / "mori-v12-p1.pt"
+_use_cached_eval = False
 if "test_records" not in globals() or not test_records:
     _tr_path = SAVE_ROOT / f"test_records_v12_{MODO}.json"
-    _tr_obj = json.loads(_tr_path.read_text(encoding="utf-8"))
-    FROZEN_COLS = _tr_obj["columns"]
-    test_records = _tr_obj["records"]
+    if _tr_path.exists():
+        _tr_obj = json.loads(_tr_path.read_text(encoding="utf-8"))
+        FROZEN_COLS = _tr_obj["columns"]
+        test_records = _tr_obj["records"]
+    else:
+        _use_cached_eval = True
 
-site_reports = {}
-models_order = [
-    "Perch 2.0 (3-view TTA)",
-    "BirdNET+ V3.0 (3-view TTA)",
-    "v9 Dual Lineal (3-view TTA)",
-    "v11 Noisy-OR (3-view TTA)",
-    "Mori v12 (inductive)",
-    "Mori v12 (adaptive)",
-]
+if _use_cached_eval:
+    from scripts.v12.eval_v12_cached_sites import evaluate_cached_sites
+    summary = evaluate_cached_sites(SAVE_ROOT, modo=MODO, device=DEVICE)
+else:
+    site_reports = {}
+    models_order = [
+        "Perch 2.0 (3-view TTA)",
+        "BirdNET+ V3.0 (3-view TTA)",
+        "v9 Dual Lineal (3-view TTA)",
+        "v11 Noisy-OR (3-view TTA)",
+        "Mori v12 (inductive)",
+        "Mori v12 (adaptive)",
+    ]
 
-for site in TEST_SITES:
-    s_recs = [r for r in test_records if r["site"] == site]
-    if not s_recs:
-        continue
-    starts_l, ends_l, boxes_l = [], [], []
-    preds_by_model = {m: [] for m in models_order}
+    for site in TEST_SITES:
+        s_recs = [r for r in test_records if r["site"] == site]
+        if not s_recs:
+            continue
+        starts_l, ends_l, boxes_l = [], [], []
+        preds_by_model = {m: [] for m in models_order}
 
-    # Predicciones de Mori v12 (inductivo y adaptativo) sobre el sitio completo
-    v12_rows = [{"site": site, "cache": r["cache"]} for r in s_recs]
-    preds_by_model["Mori v12 (inductive)"] = predict_site(v12_rows, CKPT_V12, device=DEVICE, preset="inductive")
-    preds_by_model["Mori v12 (adaptive)"]  = predict_site(v12_rows, CKPT_V12, device=DEVICE, preset="adaptive")
+        # Predicciones de Mori v12 (inductivo y adaptativo) sobre el sitio completo
+        v12_rows = [{"site": site, "cache": r["cache"]} for r in s_recs]
+        preds_by_model["Mori v12 (inductive)"] = predict_site(v12_rows, CKPT_V12, device=DEVICE, preset="inductive")
+        preds_by_model["Mori v12 (adaptive)"]  = predict_site(v12_rows, CKPT_V12, device=DEVICE, preset="adaptive")
 
-    # Baselines P0 con TTA equiparada sobre exactamente los mismos cachés y columnas
-    for r in s_recs:
-        d = load_cache(r["cache"], FROZEN_COLS)
-        sil = d["silent"].astype(bool)
-        occ = np.where(d["has_geo3"], d["occurrence"], 0.5).astype("float32")
-        has_p = d["coverage"][:, 0].astype(bool)
-        zp = d["logits"][:, :, 0]
-        zb = d["logits"][:, :, 1]
-        starts_l.append(d["starts"].astype("float32") / SR)
-        ends_l.append(d["ends"].astype("float32") / SR)
-        boxes_l.append({int(k): v for k, v in r["boxes"].items()})
+        # Baselines P0 con TTA equiparada sobre exactamente los mismos cachés y columnas
+        for r in s_recs:
+            d = load_cache(r["cache"], FROZEN_COLS)
+            sil = d["silent"].astype(bool)
+            occ = np.where(d["has_geo3"], d["occurrence"], 0.5).astype("float32")
+            has_p = d["coverage"][:, 0].astype(bool)
+            zp = d["logits"][:, :, 0]
+            zb = d["logits"][:, :, 1]
+            starts_l.append(d["starts"].astype("float32") / SR)
+            ends_l.append(d["ends"].astype("float32") / SR)
+            boxes_l.append({int(k): v for k, v in r["boxes"].items()})
 
-        p_p2 = acoustic_gated_temporal_v9(apply_bayesian_geo_logodds(zp, occ, lam=0.45, pi_ref=0.50), sil); p_p2[sil] = 0.0
-        p_b3 = acoustic_gated_temporal_v9(apply_bayesian_geo_logodds(zb, occ, lam=0.45, pi_ref=0.50), sil); p_b3[sil] = 0.0
-        z9 = np.where(has_p[None, :], 0.45 * zp + 0.70 * zb, zb)
-        p_v9 = acoustic_gated_temporal_v9(apply_bayesian_geo_logodds(z9, occ, lam=0.45, pi_ref=0.50), sil); p_v9[sil] = 0.0
-        gd = geo_logodds_delta(occ, pi_ref=0.50, clip_val=3.0)
-        z11 = fuse_noisy_or_np(zb, zp, has_p, gd, v11_params)
-        p_v11 = acoustic_gated_temporal_v9(z11, sil); p_v11[sil] = 0.0
+            p_p2 = acoustic_gated_temporal_v9(apply_bayesian_geo_logodds(zp, occ, lam=0.45, pi_ref=0.50), sil); p_p2[sil] = 0.0
+            p_b3 = acoustic_gated_temporal_v9(apply_bayesian_geo_logodds(zb, occ, lam=0.45, pi_ref=0.50), sil); p_b3[sil] = 0.0
+            z9 = np.where(has_p[None, :], 0.45 * zp + 0.70 * zb, zb)
+            p_v9 = acoustic_gated_temporal_v9(apply_bayesian_geo_logodds(z9, occ, lam=0.45, pi_ref=0.50), sil); p_v9[sil] = 0.0
+            gd = geo_logodds_delta(occ, pi_ref=0.50, clip_val=3.0)
+            z11 = fuse_noisy_or_np(zb, zp, has_p, gd, v11_params)
+            p_v11 = acoustic_gated_temporal_v9(z11, sil); p_v11[sil] = 0.0
 
-        preds_by_model["Perch 2.0 (3-view TTA)"].append(p_p2)
-        preds_by_model["BirdNET+ V3.0 (3-view TTA)"].append(p_b3)
-        preds_by_model["v9 Dual Lineal (3-view TTA)"].append(p_v9)
-        preds_by_model["v11 Noisy-OR (3-view TTA)"].append(p_v11)
+            preds_by_model["Perch 2.0 (3-view TTA)"].append(p_p2)
+            preds_by_model["BirdNET+ V3.0 (3-view TTA)"].append(p_b3)
+            preds_by_model["v9 Dual Lineal (3-view TTA)"].append(p_v9)
+            preds_by_model["v11 Noisy-OR (3-view TTA)"].append(p_v11)
 
-    site_reports[site] = {
-        m: full_field_metrics(preds_by_model[m], starts_l, ends_l, boxes_l, len(FROZEN_COLS), th=0.50, adaptive=True)
-        for m in models_order
-    }
-    print(f"\\n=== {site} ({TEST_SITES[site]}, {len(s_recs)} wavs) ===")
-    print(f"{'Modelo':28s} | {'AP>=3':>6s} {'uAP':>6s} {'R@75':>6s} {'R@80':>6s} | {'WinF1':>6s} {'EvIoU3':>6s} {'Brier':>7s} {'Aus':>4s}")
+        site_reports[site] = {
+            m: full_field_metrics(preds_by_model[m], starts_l, ends_l, boxes_l, len(FROZEN_COLS), th=0.50, adaptive=True)
+            for m in models_order
+        }
+        print(f"\\n=== {site} ({TEST_SITES[site]}, {len(s_recs)} wavs) ===")
+        print(f"{'Modelo':28s} | {'AP>=3':>6s} {'uAP':>6s} {'R@75':>6s} {'R@80':>6s} | {'WinF1':>6s} {'EvIoU3':>6s} {'Brier':>7s} {'Aus':>4s}")
+        for m in models_order:
+            v = site_reports[site][m]
+            print(f"{m:28s} | {v['macro_ap_ge3']:6.4f} {v['ap_micro']:6.4f} {v['r_at_p75']:6.4f} {v['r_at_p80']:6.4f} | "
+                  f"{v['win_f1']:6.4f} {v['event_f1_iou03']:6.4f} {v['brier']:7.5f} {v['absent_species_false']:4d}")
+
+    # Resumen promedio 5 sitios
+    print("\\n================ RESUMEN GLOBAL 5 SITIOS RESERVADOS (TTA EQUIPARADA) ================")
+    print(f"{'Modelo':28s} | {'AP>=3':>6s} {'uAP':>6s} {'R@75':>6s} {'R@80':>6s} | {'WinF1':>6s} {'EvIoU3':>6s} {'Brier':>7s} {'AusTot':>6s}")
+    summary = {}
     for m in models_order:
-        v = site_reports[site][m]
-        print(f"{m:28s} | {v['macro_ap_ge3']:6.4f} {v['ap_micro']:6.4f} {v['r_at_p75']:6.4f} {v['r_at_p80']:6.4f} | "
-              f"{v['win_f1']:6.4f} {v['event_f1_iou03']:6.4f} {v['brier']:7.5f} {v['absent_species_false']:4d}")
+        ms = [site_reports[s][m] for s in site_reports]
+        summary[m] = {
+            "mean_ap_ge3": round(float(np.mean([x["macro_ap_ge3"] for x in ms])), 4),
+            "mean_ap_micro": round(float(np.mean([x["ap_micro"] for x in ms])), 4),
+            "mean_r75": round(float(np.mean([x["r_at_p75"] for x in ms])), 4),
+            "mean_r80": round(float(np.mean([x["r_at_p80"] for x in ms])), 4),
+            "mean_winf1": round(float(np.mean([x["win_f1"] for x in ms])), 4),
+            "mean_ev_iou03": round(float(np.mean([x["event_f1_iou03"] for x in ms])), 4),
+            "mean_brier": round(float(np.mean([x["brier"] for x in ms])), 5),
+            "total_aus": int(sum(x["absent_species_false"] for x in ms)),
+        }
+        sm = summary[m]
+        print(f"{m:28s} | {sm['mean_ap_ge3']:6.4f} {sm['mean_ap_micro']:6.4f} {sm['mean_r75']:6.4f} {sm['mean_r80']:6.4f} | "
+              f"{sm['mean_winf1']:6.4f} {sm['mean_ev_iou03']:6.4f} {sm['mean_brier']:7.5f} {sm['total_aus']:6d}")
 
-# Resumen promedio 5 sitios
-print("\\n================ RESUMEN GLOBAL 5 SITIOS RESERVADOS (TTA EQUIPARADA) ================")
-print(f"{'Modelo':28s} | {'AP>=3':>6s} {'uAP':>6s} {'R@75':>6s} {'R@80':>6s} | {'WinF1':>6s} {'EvIoU3':>6s} {'Brier':>7s} {'AusTot':>6s}")
-summary = {}
-for m in models_order:
-    ms = [site_reports[s][m] for s in site_reports]
-    summary[m] = {
-        "mean_ap_ge3": round(float(np.mean([x["macro_ap_ge3"] for x in ms])), 4),
-        "mean_ap_micro": round(float(np.mean([x["ap_micro"] for x in ms])), 4),
-        "mean_r75": round(float(np.mean([x["r_at_p75"] for x in ms])), 4),
-        "mean_r80": round(float(np.mean([x["r_at_p80"] for x in ms])), 4),
-        "mean_winf1": round(float(np.mean([x["win_f1"] for x in ms])), 4),
-        "mean_ev_iou03": round(float(np.mean([x["event_f1_iou03"] for x in ms])), 4),
-        "mean_brier": round(float(np.mean([x["brier"] for x in ms])), 5),
-        "total_aus": int(sum(x["absent_species_false"] for x in ms)),
-    }
-    sm = summary[m]
-    print(f"{m:28s} | {sm['mean_ap_ge3']:6.4f} {sm['mean_ap_micro']:6.4f} {sm['mean_r75']:6.4f} {sm['mean_r80']:6.4f} | "
-          f"{sm['mean_winf1']:6.4f} {sm['mean_ev_iou03']:6.4f} {sm['mean_brier']:7.5f} {sm['total_aus']:6d}")
-
-REP_PATH = TRAIN_OUT / f"report_v12_vs_baselines_{MODO}.json"
-REP_PATH.write_text(json.dumps({"modo": MODO, "use_birdcode": USE_BIRDCODE, "sites": site_reports, "summary": summary}, indent=2), encoding="utf-8")
-print(f"\\nReporte completo guardado en: {REP_PATH}")
+    REP_PATH = TRAIN_OUT / f"report_v12_vs_baselines_{MODO}.json"
+    REP_PATH.write_text(json.dumps({"modo": MODO, "use_birdcode": USE_BIRDCODE, "sites": site_reports, "summary": summary}, indent=2), encoding="utf-8")
+    print(f"\\nReporte completo guardado en: {REP_PATH}")
 """
         ),
     ]
