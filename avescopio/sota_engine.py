@@ -16,6 +16,16 @@ import hashlib, json, shutil, subprocess, sys, time
 import numpy as np
 import soundfile as sf
 from scipy.signal import resample_poly
+from avescopio.p0_core import (
+    PERCH_TTA_EXCL_RADIUS,
+    compute_silent_mask,
+    geo_annual_occurrence,
+    geo_logodds_delta,
+    compute_lbo_prototype_sim,
+    fuse_noisy_or_np,
+    presence_features_masked,
+    eval_presence_head_np,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 PERCH_MODEL = ROOT / 'models/perch-v2/perch-v2-fp32-no-dft.onnx'
@@ -194,8 +204,8 @@ class AvescopioSOTAEngine:
             self._v11_params = json.loads((SOTA_V11_DIR / 'v11_fusion_params.json').read_text(encoding='utf-8'))
         return self._global_v11_catalog, self._v11_params
 
-    def _run_perch_dense_tta(self, wav32, starts, ends, silent, batch_size=32):
-        """Perch 2.0 en rejilla densa de 0.75 s (center, -0.75 s, +0.75 s) -> devuelve logits TTA [T, 14795]."""
+    def _run_perch_dense_tta(self, wav32, starts, ends, silent, batch_size=32, return_center_emb=False):
+        """Perch 2.0 en rejilla densa de 0.75 s (center, -0.75 s, +0.75 s) -> devuelve logits TTA [T, 14795] (y emb opcional)."""
         T, n = len(starts), len(wav32)
         dur = n / float(PERCH_SR)
         q_center = np.round(0.5 * (starts + ends) / 0.75).astype(np.int64)
@@ -209,6 +219,8 @@ class AvescopioSOTAEngine:
         Q = len(q_list)
         n_cls = len(self.perch_labels)
         gz = np.full((Q, n_cls), -5.0, dtype='float32')
+        ge = np.zeros((Q, 1536), dtype='float32') if return_center_emb else None
+        out_names = ['embedding', 'label'] if return_center_emb else ['label']
         for b0 in range(0, Q, batch_size):
             qs = q_list[b0:b0 + batch_size]
             batch = np.zeros((len(qs), PERCH_WIN), dtype='float32')
@@ -218,17 +230,25 @@ class AvescopioSOTAEngine:
                 sa, sb = max(0, a5), min(n, a5 + PERCH_WIN)
                 if sb > sa:
                     batch[j, sa - a5:sa - a5 + (sb - sa)] = wav32[sa:sb]
-            gz[b0:b0 + len(qs)] = self.perch_sess.run(['label'], {'inputs': batch})[0]
+            outs = self.perch_sess.run(out_names, {'inputs': batch})
+            if return_center_emb:
+                ge[b0:b0 + len(qs)] = outs[0]
+                gz[b0:b0 + len(qs)] = outs[1]
+            else:
+                gz[b0:b0 + len(qs)] = outs[0]
         out = np.full((T, n_cls), -5.0, dtype='float32')
+        embs = np.zeros((T, 1536), dtype='float32') if return_center_emb else None
         for i in range(T):
             if silent[i]: continue
             qc = int(q_center[i]); pc = q_pos[qc]
             pl = q_pos.get(qc - 1, pc); pr = q_pos.get(qc + 1, pc)
             out[i] = (gz[pc] + gz[pl] + gz[pr]) / 3.0
-        return out
+            if return_center_emb:
+                embs[i] = ge[pc]
+        return (out, embs) if return_center_emb else out
 
-    def _run_bn3_dense_tta(self, wav32, starts, silent, cols_idx, batch_size=64):
-        """BirdNET+ V3.0 en rejilla densa de 0.50 s (center, -0.50 s, +0.50 s) -> devuelve logits TTA [T, C]."""
+    def _run_bn3_dense_tta(self, wav32, starts, silent, cols_idx, batch_size=64, return_center_emb=False):
+        """BirdNET+ V3.0 en rejilla densa de 0.50 s (center, -0.50 s, +0.50 s) -> devuelve logits TTA [T, C] (y emb opcional)."""
         self._ensure_bn3()
         if str(ROOT) not in sys.path:
             sys.path.insert(0, str(ROOT))
@@ -245,6 +265,16 @@ class AvescopioSOTAEngine:
         k_list = sorted(k_set); k_pos = {k: j for j, k in enumerate(k_list)}
         K = len(k_list)
         gz = np.full((K, len(cols_idx)), -10.0, dtype='float32')
+        emb_out_name = None
+        emb_dim = 1280
+        if return_center_emb:
+            for o in self._bn3_sess.get_outputs():
+                if o.name != self._bn3_pred_out and isinstance(o.shape[-1], int):
+                    emb_out_name = o.name
+                    emb_dim = int(o.shape[-1])
+                    break
+        ge = np.zeros((K, emb_dim), dtype='float32') if (return_center_emb and emb_out_name) else None
+        out_names = [self._bn3_pred_out, emb_out_name] if (return_center_emb and emb_out_name) else [self._bn3_pred_out]
         for b0 in range(0, K, batch_size):
             ks = k_list[b0:b0 + batch_size]
             batch = np.zeros((len(ks), BN3_WIN), dtype='float32')
@@ -253,15 +283,21 @@ class AvescopioSOTAEngine:
                 sa, sb = max(0, a3), min(n, a3 + BN3_WIN)
                 if sb > sa:
                     batch[j, sa - a3:sa - a3 + (sb - sa)] = wav32[sa:sb]
-            preds = self._bn3_sess.run([self._bn3_pred_out], {self._bn3_in: batch})[0][:, cols_idx]
+            outs = self._bn3_sess.run(out_names, {self._bn3_in: batch})
+            preds = outs[0][:, cols_idx]
             gz[b0:b0 + len(ks)] = logit_np(preds, eps=1e-6).astype('float32')
+            if ge is not None:
+                ge[b0:b0 + len(ks)] = outs[1]
         out = np.full((T, len(cols_idx)), -10.0, dtype='float32')
+        embs = np.zeros((T, emb_dim), dtype='float32') if ge is not None else None
         for i in range(T):
             if silent[i]: continue
             kc = int(k_center[i]); pc = k_pos[kc]
             pl = k_pos.get(kc - 1, pc); pr = k_pos.get(kc + 1, pc)
             out[i] = (gz[pc] + gz[pl] + gz[pr]) / 3.0
-        return out
+            if embs is not None:
+                embs[i] = ge[pc]
+        return (out, embs) if return_center_emb else out
 
     def _ensure_bn3(self):
         if self._bn3_sess is not None:
@@ -292,7 +328,11 @@ class AvescopioSOTAEngine:
 
     def geo_occurrence_all_v3(self, lat, lon, week):
         sess = self._ensure_geo3()
-        x = np.array([[float(lat), float(lon), float(week)]], dtype='float32')
+        wk = float(week)
+        # P0 fix: aggregate across all 48 weeks when annual occurrence (week <= 0) is requested
+        if wk <= 0.0:
+            return geo_annual_occurrence(sess, self._geo3_in, self._geo3_out, lat, lon, agg='max')
+        x = np.array([[float(lat), float(lon), wk]], dtype='float32')
         return sess.run([self._geo3_out], {self._geo3_in: x})[0][0].copy()
 
     def _run_bn3_windows(self, wav32, starts, ends, silent, cols_idx, batch_size=64):
@@ -435,13 +475,7 @@ class AvescopioSOTAEngine:
         count = max(1, int(np.ceil(max(0.0, duration - 3.0) / HOP_SEC)) + 1)
         starts = np.array([i * HOP_SEC for i in range(count)], dtype='float32')
         ends = np.array([min(duration, i * HOP_SEC + 3.0) for i in range(count)], dtype='float32')
-        silent = np.zeros((count,), dtype=bool)
-        for i in range(count):
-            a = int(round(float(starts[i]) * PERCH_SR))
-            b = min(len(wav32), int(round(float(ends[i]) * PERCH_SR)))
-            seg = wav32[a:b]
-            if len(seg) == 0 or float(np.mean(seg * seg)) <= 1e-10:
-                silent[i] = True
+        silent = compute_silent_mask(wav32, starts, ends, sr=PERCH_SR)
 
         p_embs, p_all_logits = (None, None) if mode == 'global_v11' else self._run_perch_windows(wav32, starts, ends, silent)
         has_geo = bool(geo and geo.get('lat') is not None and geo.get('lon') is not None)
@@ -471,29 +505,18 @@ class AvescopioSOTAEngine:
             b3_idx_all = np.array([x['bn3_idx'] for x in catalog], dtype=np.int64)
             g3_idx_all = np.array([x['geo3_idx'] for x in catalog], dtype=np.int64)
 
-            p_tta_full = self._run_perch_dense_tta(wav32, starts, ends, silent)
+            p_tta_full, p_emb = self._run_perch_dense_tta(wav32, starts, ends, silent, return_center_emb=True)
             z_p = np.where(has_p_all[None, :], p_tta_full[:, np.maximum(p_idx_all, 0)] - 9.6, -15.0).astype('float32')
-            z_b3 = self._run_bn3_dense_tta(wav32, starts, silent, b3_idx_all)
+            z_b3, b3_emb = self._run_bn3_dense_tta(wav32, starts, silent, b3_idx_all, return_center_emb=True)
 
             if geo_v3 is not None:
                 occ = np.where(g3_idx_all >= 0, geo_v3[np.maximum(g3_idx_all, 0)], 0.5).astype('float32')
-                occ_c = np.clip(occ, 1e-3, 1.0 - 1e-3)
-                geo_d = np.clip(logit_np(occ_c) - float(logit_np(0.50)), -3.0, 3.0).astype('float32')
+                geo_d = geo_logodds_delta(occ, pi_ref=0.50, clip_val=3.0)
             else:
                 geo_d = np.zeros((n_all,), dtype='float32')
 
-            # Pure-NumPy Calibrated Noisy-OR (8 params, exact parity with PyTorch!)
-            def _softplus(x):
-                return np.log1p(np.exp(-np.abs(x))) + np.maximum(x, 0.0)
-
-            ub = _softplus(orp['ab']) * z_b3 + orp['bb']
-            up = _softplus(orp['ap']) * z_p + orp['bp']
-            a_or = float(np.clip(_softplus(orp['alpha']), 0.1, 2.5))
-            b_or = float(np.clip(_softplus(orp['beta']), 0.1, 2.5))
-            s_or = np.clip(a_or * _softplus(ub) + b_or * _softplus(up), 1e-6, 40.0)
-            z_or = s_or + np.log(np.clip(1.0 - np.exp(-s_or), 1e-7, 1.0)) + orp['wg'] * geo_d[None, :] + orp['bias']
-            # Explicit mask for BN3-only birds (zero Perch penalty!)
-            z_or = np.where(has_p_all[None, :], z_or, z_b3 + orp['wg'] * geo_d[None, :])
+            # Pure-NumPy Calibrated Noisy-OR (8 params, exact parity with PyTorch & JS!)
+            z_or = fuse_noisy_or_np(z_b3, z_p, has_p_all, geo_d, params)
 
             # Optional ultra-clean linear blend for 'cientifico' mode
             if scfg.get('blend_linear', 0.0) > 0:
@@ -510,52 +533,31 @@ class AvescopioSOTAEngine:
 
             # Candidate union filter (>=99.5% coverage!)
             zp_m = z_p.copy(); zb_m = z_b3.copy(); zp_m[silent] = -20.0; zb_m[silent] = -20.0
-            cand = np.flatnonzero((np.maximum(zp_m.max(0), zb_m.max(0)) >= -4.2) | (probs.max(0) >= min(float(scfg['h']), float(threshold))))
-
             h_th = float(scfg['h'])
             q_th = float(scfg['q'])
             l_th = float(scfg['l'])
+            # Respect explicit user threshold when tightened above preset h_th
+            eff_h_th = max(h_th, float(threshold)) if threshold is not None else h_th
+            cand = np.flatnonzero((np.maximum(zp_m.max(0), zb_m.max(0)) >= -4.2) | (probs.max(0) >= min(eff_h_th, float(threshold))))
             use_hier = scfg['mode'] == 'hierarchical'
 
-            # Pure-NumPy PresenceHead evaluation on candidates
-            pr_w = params['presence_head']
-            W_lin = np.array(pr_w['lin.weight'], dtype='float32')
-            b_lin = np.array(pr_w['lin.bias'], dtype='float32')
-            W0 = np.array(pr_w['net.0.weight'], dtype='float32')
-            b0 = np.array(pr_w['net.0.bias'], dtype='float32')
-            W2 = np.array(pr_w['net.2.weight'], dtype='float32')
-            b2 = np.array(pr_w['net.2.bias'], dtype='float32')
+            # Real leave-block-out dual-embedding prototype similarity (fixes dead sim_comb=0 feature!)
+            if len(cand) > 0:
+                p_uni_c = np.maximum(sigmoid_np(z_b3[:, cand]), sigmoid_np(z_p[:, cand]))
+                sim_comb_c = compute_lbo_prototype_sim(p_emb, b3_emb, p_uni_c, silent, excl_radius=PERCH_TTA_EXCL_RADIUS)
+                x_pr_all = presence_features_masked(z_for_pres[:, cand], sim_comb_c, geo_d[cand], silent, min_sep=PERCH_TTA_EXCL_RADIUS)
+                q_rc_all = eval_presence_head_np(x_pr_all, params)
+            else:
+                sim_comb_c = np.zeros((count, 0), dtype='float32')
+                q_rc_all = np.zeros((0,), dtype='float32')
 
-            def _gelu(x):
-                return 0.5 * x * (1.0 + np.tanh(np.sqrt(2.0 / np.pi) * (x + 0.044715 * (x ** 3))))
-
-            T_eff = max(1, int((~silent).sum()))
-            logT = float(np.log1p(T_eff))
-
-            for j in cand:
+            for ci, j in enumerate(cand):
                 col_p = probs[:, j]
-                col_z = z_for_pres[:, j].copy()
-                col_z[silent] = -15.0
-                # 3 temporally independent peaks (min_sep=3)
-                peaks, used = [], np.zeros(count, dtype=bool)
-                for _ in range(3):
-                    mv = np.where(used, -1e9, col_z)
-                    idx_pk = int(np.argmax(mv))
-                    if mv[idx_pk] <= -1e8:
-                        peaks.append(-10.0)
-                    else:
-                        peaks.append(float(mv[idx_pk]))
-                        used[max(0, idx_pk - 3):min(count, idx_pk + 4)] = True
-                kk = min(5, T_eff)
-                top5_mean = float(np.partition(col_z, -kk)[-kk:].mean())
-                x_pr = np.array([[peaks[0]/4.0, peaks[1]/4.0, peaks[2]/4.0, top5_mean/4.0, 0.0, float(geo_d[j])/3.0, logT/6.0]], dtype='float32')
-                z_pr = (x_pr @ W_lin.T + b_lin) + 0.3 * (_gelu(x_pr @ W0.T + b0) @ W2.T + b2)
-                q_rc = float(sigmoid_np(z_pr[0, 0]))
-
-                mask_col = (col_p >= h_th)
+                q_rc = float(q_rc_all[ci])
+                mask_col = (col_p >= eff_h_th)
                 if use_hier and q_rc >= q_th:
                     ev_loc = np.maximum(z_b3[:, j], z_p[:, j])
-                    mask_col = mask_col | ((col_p >= l_th) & (ev_loc >= -2.0))
+                    mask_col = mask_col | ((col_p >= l_th) & ((ev_loc >= -2.0) | (sim_comb_c[:, ci] >= 0.05)))
                 mask_col[silent] = False
                 if not mask_col.any():
                     continue
@@ -571,7 +573,7 @@ class AvescopioSOTAEngine:
                         'score': round(seg['score'], 4),
                         'recording_presence': round(q_rc, 4),
                         'sensitivity': sens_key,
-                        'effective_threshold': round(l_th if (use_hier and q_rc >= q_th) else h_th, 3),
+                        'effective_threshold': round(l_th if (use_hier and q_rc >= q_th) else eff_h_th, 3),
                         'start': round(seg['start'], 2), 'end': round(seg['end'], 2),
                         'window_count': seg['window_count'], 'status': 'pending',
                     })

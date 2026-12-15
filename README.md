@@ -3,15 +3,17 @@
 **Global, 100% Apache-2.0 bioacoustic species detector (`11,377` taxa / `9,788` birds) for PC & Offline Mobile.**  
 *Listen. Identify. Document.*
 
-Mori Global v11 combines two complementary `32 kHz` Apache-2.0 foundation models (**Google Perch 2.0** + **Cornell BirdNET+ V3.0 Global 12K**), **Geomodel V3.0.5** Bayesian log-odds priors, an **8-parameter Calibrated Noisy-OR fusion** (`<1 KB`), and a **two-stage hierarchical presence & activity decoder** (`<6 KB`, pure NumPy & pure JavaScript).
+Mori Global v11 combines two complementary `32 kHz` Apache-2.0 foundation models (**Google Perch 2.0** + **Cornell BirdNET+ V3.0 Global 12K**), **Geomodel V3.0.5** Bayesian log-odds priors, an **8-parameter Calibrated Noisy-OR fusion**, and a **two-stage hierarchical presence & activity decoder** (`153` parameters; `v11_fusion_params.json` is `6.34 KB`, pure NumPy & pure JavaScript).
 
-Evaluated strictly zero-shot with **zero leakage across all 6 inhabited continents** (`561` real recordings, `10.90 h`, `334` wild species), Mori Global v11 outperforms Google Perch 2.0 and Cornell BirdNET+ V3.0 on **6/6 continents** in both Macro AP and Window F1 while producing fewer absent ghost species than either standalone model.
+Evaluated across **6 inhabited continents** (`531` real recordings, `10.90 h`, `247` distinct wild species across 5 sites never used for calibration plus `84` wild species in Mexico), Mori Global v11 outperforms the two open foundation models it builds on (Google Perch 2.0 and Cornell BirdNET+ V3.0) in **Macro AP on 6/6 evaluated sites** and in **Window F1 on 5/6 sites** (BirdNET+ V3.0 achieves higher Window F1 on Doñana, Europe: `0.372` vs `0.356` hierarchical / `0.361` Noisy-OR), while producing fewer total absent ghost species across the 5 held-out sites combined (`55` vs `66` and `71`; per-site, Perch 2.0 produces fewer in Pantanal and New Caledonia). Note that in the published v11 table, v11 sacrifices window precision (`62.7%` vs `66–69%`) to gain recall and F1, does not improve Macro AP over linear fusion `v9` (`0.5024` vs `0.5046`), and uses dense 3-view TTA on v11 only; an equal-compute TTA protocol and external competitor benchmarks are being established for v12.
 
 ---
 
-## Key Results (5 Completely Unseen Continents · 250 Wild Species · 0% Leakage)
+## Key Results (5 Sites Never Used for Calibration · 329 Recordings · 247 Distinct Wild Species)
 
-| Model (`100% Apache-2.0`) | Macro AP | WinP | WinR | WinF1 | RecSpR | Ghost Spp. |
+*Note on geographic split: calibration used 4 Americas/Pacific sites (`ARD` Argentina, `CRUZ` Costa Rica, `DUNAS` Brazil, `PUUL` Hawaii) and validation used `SPMCO` (Colombia) and `CB` (Canada). Thus all 5 test sites are held-out sites never used for calibration, while Asia, Europe, and Africa are completely unseen continents (23 of the 247 mapped species also appear in calibration/validation sites).*
+
+| Model (`100% Apache-2.0`) | Macro AP | WinP | WinR | WinF1 | RecSpR | Total Ghost Spp. (5 sites) |
 |---|---:|---:|---:|---:|---:|---:|
 | Google Perch 2.0 + GeoV3 (`413 MB`) | 0.4257 | 69.4% | 18.5% | 0.226 | 26.3% | 71 |
 | Cornell BirdNET+ V3.0 + GeoV3 (`345 MB`) | 0.4677 | 66.2% | 28.2% | 0.336 | 41.0% | 66 |
@@ -19,7 +21,9 @@ Evaluated strictly zero-shot with **zero leakage across all 6 inhabited continen
 | **Mori Global v11 · Noisy-OR (`@0.50`)** | 0.5024 | 66.8% | 28.7% | 0.346 | 39.9% | 61 |
 | **Mori Global v11 · Jerárquico (`Investigador`)** | 0.5024 | 62.7% | **32.5%** | **0.370** | 37.6% | **55** |
 
-On the sealed 6th continent (**Mexico 799**, `202` recordings, `5.42 h`, `84` wild species), **Mori Dual Mobile INT8 (`71.1 MB`)** retains **`99.93%`** of desktop v9 AP (`0.7090` vs `0.7095`), reaching `63.9%` WinR / `0.670` WinF1 and **`90.5%` expedition species recovery (`76/84`)** offline on a phone.
+On the **Mexico 799 development benchmark** (`202` recordings, `5.42 h`, `84` wild species, evaluated iteratively across v9–v11), **Mori Dual Mobile INT8 (`71.1 MB`)** reaches `0.6937` Macro AP (vs `0.7015` for v11 PC, `0.6650` for BirdNET+ V3.0, and `0.5939` for Perch 2.0):
+- **Jerárquico preset:** `63.9%` WinR, `0.670` WinF1, `85.7%` expedition species recovery (`72/84`), `21/715` ghost species.
+- **Excursionista preset:** `60.7%` WinR, `0.664` WinF1, `90.5%` expedition species recovery (`76/84`), `40/715` ghost species.
 
 ---
 
@@ -38,6 +42,15 @@ python scripts/v11/build_regional_mobile_pack.py --region global --bn3-only --qu
 
 # Regional Ultra-Light (e.g., Europe 633 spp. -> 34.04 MB)
 python scripts/v11/build_regional_mobile_pack.py --region europe --bn3-only --quant int8
+```
+
+### 3. Tests (Unit vs Weight-Dependent Integration)
+```bash
+# Pure-JS unit tests (no external model weights required)
+node --test tests/v11-fusion.test.cjs tests/audio-core.test.cjs tests/batch-queue.test.cjs tests/campaign-records.test.cjs tests/custom-head.test.cjs tests/fft-compatible.test.cjs tests/notebook-store.test.cjs tests/notebook.test.cjs tests/offline.test.cjs tests/app-integration.test.cjs
+
+# Weight-dependent CPU inference test (automatically skipped unless web/dist/models/birdnet weights are installed)
+node --test tests/inference-cpu.test.cjs
 ```
 
 ---

@@ -69,37 +69,50 @@
   }
 
   /**
-   * Recording-level presence probability q_rc using 3 temporally independent peaks (minSep=3) + log(1+T).
+   * Recording-level presence probability q_rc using 3 temporally independent peaks over strictly
+   * non-silent frames + top-5 valid mean + optional prototype similarity (simComb) + log(1+T).
+   * P0 fix: never treats silent frames as -15.0 valid peaks; supports opts={minSep, simComb}.
    */
-  function recordingPresenceProb(zCol, silent, geoD, params) {
+  function recordingPresenceProb(zCol, silent, geoD, params, opts) {
     const T = zCol.length;
-    let tEff = 0;
-    const clean = new Float32Array(T);
-    for (let t = 0; t < T; t++) {
-      if (silent && silent[t]) clean[t] = -15.0;
-      else { clean[t] = zCol[t]; tEff++; }
-    }
+    const minSep = (opts && typeof opts.minSep === 'number') ? opts.minSep : 3;
+    const simComb = (opts && opts.simComb) ? opts.simComb : null;
     const used = new Uint8Array(T);
+    const validIdx = [];
+    for (let t = 0; t < T; t++) {
+      if (silent && silent[t]) used[t] = 1;
+      else validIdx.push(t);
+    }
+    const tEff = validIdx.length;
     const peaks = [-10.0, -10.0, -10.0];
     for (let k = 0; k < 3; k++) {
-      let bestI = -1, bestV = -1e8;
+      let bestI = -1, bestV = -Infinity;
       for (let t = 0; t < T; t++) {
-        if (!used[t] && clean[t] > bestV) { bestV = clean[t]; bestI = t; }
+        if (!used[t] && zCol[t] > bestV) { bestV = zCol[t]; bestI = t; }
       }
       if (bestI >= 0) {
         peaks[k] = bestV;
-        const a = Math.max(0, bestI - 3), b = Math.min(T, bestI + 4);
+        const a = Math.max(0, bestI - minSep), b = Math.min(T, bestI + minSep + 1);
         for (let j = a; j < b; j++) used[j] = 1;
       }
     }
-    const sorted = Array.from(clean).sort((x, y) => y - x);
-    const kk = Math.min(5, Math.max(1, tEff));
-    let top5 = 0;
-    for (let i = 0; i < kk; i++) top5 += sorted[i];
-    top5 /= kk;
+    let top5 = -10.0;
+    let simTop = 0.0;
+    if (tEff > 0) {
+      validIdx.sort((i, j) => zCol[j] - zCol[i]);
+      const kk = Math.min(5, tEff);
+      let sZ = 0.0, sSim = 0.0;
+      for (let i = 0; i < kk; i++) {
+        const idx = validIdx[i];
+        sZ += zCol[idx];
+        if (simComb) sSim += simComb[idx];
+      }
+      top5 = sZ / kk;
+      simTop = simComb ? (sSim / kk) : 0.0;
+    }
 
     const logT = Math.log1p(Math.max(1, tEff));
-    const x = [peaks[0] / 4.0, peaks[1] / 4.0, peaks[2] / 4.0, top5 / 4.0, 0.0, geoD / 3.0, logT / 6.0];
+    const x = [peaks[0] / 4.0, peaks[1] / 4.0, peaks[2] / 4.0, top5 / 4.0, simTop, geoD / 3.0, logT / 6.0];
     const pr = params.presence_head;
     const Wlin = pr['lin.weight'][0], blin = pr['lin.bias'][0];
     let zLin = blin;
@@ -116,5 +129,5 @@
     return sigmoid(zLin + 0.3 * zMlp);
   }
 
-  return { sigmoid, logit, softplus, geoLogOddsDelta, fuseNoisyOR, recordingPresenceProb };
+  return { sigmoid, logit, softplus, gelu, geoLogOddsDelta, fuseNoisyOR, recordingPresenceProb };
 }));

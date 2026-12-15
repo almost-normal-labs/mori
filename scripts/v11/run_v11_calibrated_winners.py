@@ -213,20 +213,25 @@ def main():
                 if vm['absent_species_false'] <= 35 and vm['win_precision'] >= 0.58:
                     if best_exc is None or (vm['win_recall'] + 0.5 * vm['rec_sp_recall']) > (best_exc[3]['win_recall'] + 0.5 * best_exc[3]['rec_sp_recall']):
                         best_exc = (h_th, q_th, l_th, vm)
-    if best_inv is None: best_inv = (0.58, 0.55, 0.25, results_val[win_name])
-    if best_exc is None: best_exc = (0.50, 0.45, 0.15, results_val[win_name])
+    if best_inv is None:
+        m_fb_inv = hierarchical_decode(va_pf_win, va_zc_win, va_packs, pres_head, n_cat, h_th=0.58, q_th=0.55, l_th=0.25, sim_min=0.05, a_min=-2.0)
+        best_inv = (0.58, 0.55, 0.25, full_field_metrics(va_pf_win, va_st, va_en, va_bx, n_cat, th=0.58, adaptive=True, pred_mask_files=m_fb_inv))
+    if best_exc is None:
+        m_fb_exc = hierarchical_decode(va_pf_win, va_zc_win, va_packs, pres_head, n_cat, h_th=0.50, q_th=0.45, l_th=0.15, sim_min=0.05, a_min=-2.0)
+        best_exc = (0.50, 0.45, 0.15, full_field_metrics(va_pf_win, va_st, va_en, va_bx, n_cat, th=0.50, adaptive=True, pred_mask_files=m_fb_exc))
     print(f'  Val Preset Investigador  (h={best_inv[0]}, q={best_inv[1]}, l={best_inv[2]}): WinP={best_inv[3]["win_precision"]:.3f} WinR={best_inv[3]["win_recall"]:.3f} WinF1={best_inv[3]["win_f1"]:.3f} RecSpR={best_inv[3]["rec_sp_recall"]:.3f} Aus={best_inv[3]["absent_species_false"]}', flush=True)
     print(f'  Val Preset Excursionista (h={best_exc[0]}, q={best_exc[1]}, l={best_exc[2]}): WinP={best_exc[3]["win_precision"]:.3f} WinR={best_exc[3]["win_recall"]:.3f} WinF1={best_exc[3]["win_f1"]:.3f} RecSpR={best_exc[3]["rec_sp_recall"]:.3f} Aus={best_exc[3]["absent_species_false"]}', flush=True)
 
-    # Save tiny calibrated v11 checkpoint (<5 KB!)
+    # Save tiny calibrated v11 checkpoint (<5 KB!) with exact validated presets & evaluator version
     ckpt_p = OUT_DIR / 'avescopio-v11-calibrated-fusion.pt'
     torch.save({
-        'version': 'avescopio-v11-calibrated-fusion',
+        'version': 'avescopio-v11-calibrated-fusion-p0',
+        'evaluator_protocol': 'adaptive_v9_p0',
         'winner_name': win_name,
         'fusion_states': {k: {p: v.cpu() for p, v in m.state_dict().items()} for k, m in models_val.items()},
         'pres_state': {p: v.cpu() for p, v in pres_head.state_dict().items()},
-        'preset_investigador': {'h': best_inv[0], 'q': best_inv[1], 'l': best_inv[2]},
-        'preset_excursionista': {'h': best_exc[0], 'q': best_exc[1], 'l': best_exc[2]},
+        'preset_investigador': {'h': best_inv[0], 'q': best_inv[1], 'l': best_inv[2], 'val_metrics': best_inv[3]},
+        'preset_excursionista': {'h': best_exc[0], 'q': best_exc[1], 'l': best_exc[2], 'val_metrics': best_exc[3]},
     }, ckpt_p)
     print(f'  Guardado checkpoint v11 calibrado -> {ckpt_p} ({ckpt_p.stat().st_size/1024:.1f} KB)', flush=True)
 

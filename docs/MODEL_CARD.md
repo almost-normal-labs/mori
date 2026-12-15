@@ -5,7 +5,7 @@
 - **Version:** `mori-global-v11` (`avescopio-global-v11`, 2026-12-12)
 - **License (Code, Fusion & Foundation Weights):** `Apache-2.0`
 - **Sample Rate:** `32,000 Hz` native (mono)
-- **Global Taxonomic Coverage:** **`11,377` taxa** (`9,788` bird species — ~95% of world avifauna — plus amphibians, insects, and mammals; `11,063` dual-covered by both Perch 2.0 and BirdNET+ V3.0, `314` BirdNET+ V3.0-only birds explicitly masked with zero Perch veto, `10,804` with Geomodel V3.0.5 occurrence priors).
+- **Global Taxonomic Coverage:** **`11,377` taxa** (`9,788` bird species — ~89% of ~11,000 world bird species, nearly 9 in 10 — plus amphibians, insects, and mammals; `11,063` dual-covered by both Perch 2.0 and BirdNET+ V3.0, `314` BirdNET+ V3.0-only birds explicitly masked with zero Perch veto, `10,804` with Geomodel V3.0.5 occurrence priors).
 
 ---
 
@@ -18,12 +18,12 @@ Mori Global v11 is a **zero-leakage, 100% Apache 2.0** dual-foundation bioacoust
    - **Cornell BirdNET+ V3.0 Global 12K** (`11,725` taxa, `3.0 s` window, dense `0.50 s` multi-hop TTA on PC)
 2. **Geographic Occurrence Prior (`Apache 2.0`):**
    - **Cornell BirdNET+ Geomodel V3.0.5 Global 14K** applied as soft Bayesian log-odds (`pi_ref = 0.50`, `clip = ±3.0`).
-3. **Species-Agnostic Calibrated Noisy-OR Fusion (`8` parameters, `<1 KB`):**
-   - Trained strictly with unbiased binary cross-entropy on `1,353,880` real soundscape windows across 4 disjoint non-test Americas sites (`ARD` Argentina, `CRUZ` Costa Rica, `DUNAS` Brazil, `PUUL` Hawaii) and selected on 2 disjoint validation sites (`SPMCO` Colombia, `CB` Canada) using the field-utility objective `J = 0.30·AP + 0.30·R@P75 + 0.20·R@P80 + 0.20·RecSpR@RecSpP80`.
+3. **Species-Agnostic Calibrated Noisy-OR Fusion (`8` parameters):**
+   - Trained with binary cross-entropy on `1,353,880` candidate soundscape windows across 4 Americas/Pacific sites (`ARD` Argentina, `CRUZ` Costa Rica, `DUNAS` Brazil, `PUUL` Hawaii) and selected on 2 validation sites (`SPMCO` Colombia, `CB` Canada) using the field-utility objective `J = 0.30·AP + 0.30·R@P75 + 0.20·R@P80 + 0.20·RecSpR@RecSpP80`.
    - Eliminates linear logit dilution when one foundation detects a species clearly and the other misses it, and applies an explicit mask for single-model taxa (`has_perch = False`).
-4. **Two-Stage Hierarchical Presence & Activity Decoder (`<6 KB`, pure NumPy & pure JS):**
+4. **Two-Stage Hierarchical Presence & Activity Decoder (`153` parameters; `v11_fusion_params.json` = `6.34 KB`, pure NumPy & pure JS):**
    - **Stage A (Recording Presence `q_rc`):** evaluates 3 temporally independent peaks (`min_sep >= 4.5 s`), top-5 mean, geographic prior, and recording duration penalty `log(1 + T)`.
-   - **Stage B (Conditioned Activity Rescue):** rescues weaker vocalizations *only* for already-confirmed species with local acoustic evidence, boosting window recall without introducing new absent ghost species.
+   - **Stage B (Conditioned Activity Rescue):** rescues weaker vocalizations *only* for already-confirmed species with local acoustic evidence, boosting window recall without introducing new absent ghost species relative to the admitted set.
 
 ---
 
@@ -34,7 +34,7 @@ Mori Global v11 is a **zero-leakage, 100% Apache 2.0** dual-foundation bioacoust
 |---|---|---:|---|
 | **PC Global (`global_v11`)** | `11,377` taxa (`9,788` birds) | `~760 MB` | RTX GPU / CPU (ONNX Runtime) |
 | **Offline Mobile — Full Planet (`global`)** | `11,377` taxa (`9,788` birds) | **`97.92 MB`** (INT8 + Geo FP16) | Phone / Browser Offline (`ort-web` / Mobile) |
-| **Offline Mobile — Dual Regional Pack (e.g., Mexico 799)** | `799` species | **`71.10 MB`** (Perch Spatial FP16 + BN3 INT8 + Geo FP16) | Phone / Browser Offline (99.9% of PC v9 AP) |
+| **Offline Mobile — Dual Regional Pack (e.g., Mexico 799)** | `799` species | **`71.10 MB`** (Perch Spatial FP16 + BN3 INT8 + Geo FP16) | Phone / Browser Offline (`0.6937` vs `0.7015` v11 PC AP in Mexico) |
 | **Offline Mobile — Ultra-Light Regional Pack (e.g., Europe 633 / Mexico 799)** | `633–799` species | **`34.0–34.8 MB`** (BN3 INT8 + Geo FP16) | Older Phones / Low-RAM Browsers Offline |
 
 ### Sensitivity Selector (Same Model, 3 Operating Presets)
@@ -49,6 +49,7 @@ Mori Global v11 is a **zero-leakage, 100% Apache 2.0** dual-foundation bioacoust
 - **Intended Use:** Passive acoustic monitoring (PAM), biodiversity surveys, ecological research, and offline citizen-science birding across all continents.
 - **Limitations (Explicitly Measured):**
   - Dense multi-species choruses (`>=5` simultaneous singing birds) and ultra-brief vocalizations (`<300 ms`) remain physically challenging for 3–5 s global spectrogram backbones (`~42%` and `~30%` window recall respectively).
+  - Across the 5 held-out sites, v11 trades window precision (`62.7%` vs `66–69%` standalone) for recall/F1, loses Window F1 to BirdNET+ V3.0 in Doñana, Europe (`0.356` vs `0.372`), and has not yet been benchmarked against external non-component systems (e.g., BirdCODE, AudioProtoPNet) with confidence intervals.
   - **Scientific Verification Rule:** As with every bioacoustic AI system worldwide, novel range records, threatened species, or rare single-clip detections **must always be verified by a human listening to the saved 3-second audio clip and inspecting the spectrogram**.
   - On-device INT8 `DequantizeLinear` reduces storage by 4× with verified numeric parity, while real-world latency/battery on older ARM phones should be benchmarked on target hardware (use the `34 MB` ultra-light tier on low-end devices).
 

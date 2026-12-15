@@ -1,6 +1,13 @@
 // DOM integration only: no real browser, microphone, GPU, permissions or network.
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),{webcrypto}=require('node:crypto');
-const {JSDOM,VirtualConsole}=require(require.resolve('jsdom',{paths:[process.env.AVESCOPIO_TEST_MODULES||path.resolve(__dirname,'../../tmp/avescopio-auditoria-1.3')]}));
+let JSDOM,VirtualConsole;
+try{
+  const extraPaths=[__dirname,path.resolve(__dirname,'..'),process.env.AVESCOPIO_TEST_MODULES||path.resolve(__dirname,'../../tmp/avescopio-auditoria-1.3')];
+  ({JSDOM,VirtualConsole}=require(require.resolve('jsdom',{paths:extraPaths})));
+}catch{
+  test('DOM integration suite',{skip:'Optional dev dependency jsdom not installed (install jsdom to run DOM integration tests)'},()=>{});
+  return;
+}
 const dist=path.resolve(__dirname,'../web/dist'),key='avescopio.notebook.v1',audioBytes=fs.readFileSync(path.join(dist,'example/bird.wav'));
 const fixture=id=>({id,file:id+'.wav',duration:3,site:'Sitio QA',project:'Auditoría QA',observation_date:'2026-10-26',analyzed_at:'2026-10-26T12:00:00Z',engine:'global',model_version:'birdnet-2.4',threshold:.5,windows:1,sample_rate:48000,window_seconds:3,hop_seconds:1.5,audio_sha256:'a'.repeat(64),segments:[{id:'s-'+id,scientific:'Haemorhous mexicanus',common:'Camachuelo',score:.9,start:0,end:3,status:'pending'}]});
 function shared(initial=[]){let raw=JSON.stringify(initial),fail=false,denied=false,tail=Promise.resolve();return {windows:[],get raw(){return raw},get records(){return JSON.parse(raw)},set fail(value){fail=value},set denied(value){denied=value},storage:{getItem:()=>{if(denied)throw new Error("SecurityError");return raw;},setItem:(name,value)=>{if(fail)throw new Error('QuotaExceededError');raw=value;}},locks:{request:(name,options,run)=>{const result=tail.then(run);tail=result.catch(()=>{});return result;}}};}

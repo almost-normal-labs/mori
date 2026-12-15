@@ -10,6 +10,11 @@
 """
 import numpy as np
 from sklearn.metrics import average_precision_score
+from avescopio.p0_core import (
+    PERCH_TTA_EXCL_RADIUS,
+    match_events_bipartite,
+    calibration_metrics,
+)
 
 
 def sig_np(x):
@@ -50,10 +55,20 @@ def apply_bayesian_geo_logodds(z_mat, occ, lam=0.45, pi_ref=0.15, clip_val=3.0):
     return z_mat + float(lam) * delta[None, :]
 
 
-def acoustic_gated_temporal_v9(z_mat, silent, local_w=0.10, bout_w=0.22, rec_w=0.12, center=0.20, excl_radius=2):
+def acoustic_gated_temporal_v9(
+    z_mat,
+    silent,
+    local_w=0.10,
+    bout_w=0.22,
+    rec_w=0.12,
+    center=0.20,
+    excl_radius=PERCH_TTA_EXCL_RADIUS,
+    use_local_mix=True,
+):
     """Suavizado temporal v9 SIN auto-inclusión (O(T) exacto, 50x más rápido):
-    Excluye explícitamente la ventana actual y sus vecinos inmediatos (|i-t| <= excl_radius,
-    evitando que un mismo canto en ventanas solapadas cada 1.5s se refuerce a sí mismo!).
+    Excluye explícitamente la ventana actual y sus vecinos con soporte solapado
+    (|i-t| <= excl_radius; P0 default = 4 para salto 1.5s y soporte Perch 5s/TTA).
+    Si use_local_mix=False, desactiva la mezcla contigua z_loc para aislamiento estricto.
     """
     T, C = z_mat.shape
     if T < 6:
@@ -61,9 +76,12 @@ def acoustic_gated_temporal_v9(z_mat, silent, local_w=0.10, bout_w=0.22, rec_w=0
     gate = min(1.0, max(0.0, (T - 3.0) / 11.0))
     p_act = sig_np(z_mat)
     p_act[silent] = 0.0
-    pad = np.pad(z_mat, ((1, 1), (0, 0)), mode='edge')
-    z_loc = 0.25 * pad[:-2] + 0.50 * pad[1:-1] + 0.25 * pad[2:]
-    z_out = (1.0 - gate * local_w) * z_mat + (gate * local_w) * z_loc
+    if use_local_mix and local_w > 0.0:
+        pad = np.pad(z_mat, ((1, 1), (0, 0)), mode='edge')
+        z_loc = 0.25 * pad[:-2] + 0.50 * pad[1:-1] + 0.25 * pad[2:]
+        z_out = (1.0 - gate * local_w) * z_mat + (gate * local_w) * z_loc
+    else:
+        z_out = z_mat.copy()
 
     # Top-(5 + 2*excl_radius + 1) global indices guarantee exact top-5 excluding [t-r..t+r] in O(1) per t!
     k_need = min(T, 5 + 2 * excl_radius + 1)
@@ -126,61 +144,74 @@ def merge_intervals(starts, ends, probs_col, th):
     return segs
 
 
-def eval_mexico_799_v9(probs_per_file, starts_per_file, ends_per_file, boxes_per_file, n_sp=799, th=0.5, adaptive=False):
-    """Evaluador unificado v9 sobre las 799 aves de México (cero denominadores hardcodeados)."""
-    y_all, p_all = [], []
+def eval_mexico_799_v9(probs_per_file, starts_per_file, ends_per_file, boxes_per_file, n_sp=799, th=0.5, adaptive=False, pred_mask_per_file=None):
+    """Evaluador unificado v9/P0 (cero denominadores hardcodeados, emparejamiento bipartito exacto,
+    presencia biológica separada del recorte adaptativo y soporte nativo para máscara jerárquica).
+    """
+    y_all, p_all, pm_all = [], [], []
     ev_tp = ev_fp = ev_fn = 0
+    ev_tp_iou03 = ev_fp_iou03 = ev_fn_iou03 = 0
+    ev_tp_short = ev_fp_short = ev_fn_short = 0
     total_hours = 0.0
     false_sp_per_rec = []
+    bio_present_global = set()
+    rec_pos_counts = np.zeros(n_sp, dtype=np.int64)
 
-    for probs, starts, ends, boxes in zip(probs_per_file, starts_per_file, ends_per_file, boxes_per_file):
+    for idx_f, (probs, starts, ends, boxes) in enumerate(zip(probs_per_file, starts_per_file, ends_per_file, boxes_per_file)):
         y = label_windows_from_boxes(starts, ends, boxes, n_sp, adaptive=adaptive)
+        pm = (probs >= th) if pred_mask_per_file is None else np.asarray(pred_mask_per_file[idx_f], dtype=bool)
         y_all.append(y)
         p_all.append(probs)
+        pm_all.append(pm)
         total_hours += float(ends[-1]) / 3600.0 if len(ends) else 0.0
 
-        # Evento 1-a-1 + falsas especies por grabación
-        present_sp = {sp for sp, bl in boxes.items() if bl}
+        # Presencia biológica derivada de las cajas originales válidas (no de Y.sum(0)==0)
+        present_sp = {int(sp) for sp, bl in boxes.items() if bl and 0 <= int(sp) < n_sp}
+        bio_present_global.update(present_sp)
+        for sp in present_sp:
+            rec_pos_counts[sp] += 1
+
         pred_sp = set()
-        cand_cols = np.flatnonzero(probs.max(axis=0) >= th)
+        cand_cols = np.flatnonzero(pm.any(axis=0))
         for sp in cand_cols:
-            segs = merge_intervals(starts, ends, probs[:, sp], th)
+            sp_i = int(sp)
+            # Construye segmentos sobre la máscara activa (decodificador real)
+            segs = merge_intervals(starts, ends, np.where(pm[:, sp_i], np.maximum(probs[:, sp_i], th), 0.0), th)
             if not segs:
                 continue
-            pred_sp.add(int(sp))
-            gt_boxes = boxes.get(int(sp), [])
-            matched_gt = set()
-            for s0, s1, _ in segs:
-                best_j, best_ov = -1, 0.0
-                for j, (g0, g1) in enumerate(gt_boxes):
-                    if j in matched_gt:
-                        continue
-                    ov = min(s1, g1) - max(s0, g0)
-                    if ov > best_ov:
-                        best_ov, best_j = ov, j
-                if best_j >= 0 and best_ov > 0.0:
-                    matched_gt.add(best_j)
-                    ev_tp += 1
-                else:
-                    ev_fp += 1
-            ev_fn += max(0, len(gt_boxes) - len(matched_gt))
-        # FN para especies presentes que no tuvieron ninguna detección
+            pred_sp.add(sp_i)
+            gt_boxes = boxes.get(sp_i, [])
+            tp_o, fp_o, fn_o = match_events_bipartite(segs, gt_boxes, iou_min=0.0)
+            ev_tp += tp_o; ev_fp += fp_o; ev_fn += fn_o
+            tp_3, fp_3, fn_3 = match_events_bipartite(segs, gt_boxes, iou_min=0.30)
+            ev_tp_iou03 += tp_3; ev_fp_iou03 += fp_3; ev_fn_iou03 += fn_3
+            short_gt = [b for b in gt_boxes if abs(float(b[1]) - float(b[0])) < 0.30]
+            if short_gt:
+                tp_s, _, fn_s = match_events_bipartite(segs, short_gt, iou_min=0.0, onset_tol=0.50)
+                ev_tp_short += tp_s; ev_fn_short += fn_s
         for sp, gt_boxes in boxes.items():
-            if int(sp) not in pred_sp:
+            sp_i = int(sp)
+            if sp_i not in pred_sp and 0 <= sp_i < n_sp:
                 ev_fn += len(gt_boxes)
+                ev_fn_iou03 += len(gt_boxes)
+                ev_fn_short += sum(1 for b in gt_boxes if abs(float(b[1]) - float(b[0])) < 0.30)
         false_sp_per_rec.append(len(pred_sp - present_sp))
 
     Y = np.concatenate(y_all, axis=0)
     P = np.concatenate(p_all, axis=0)
+    PM = np.concatenate(pm_all, axis=0)
     pos_counts = Y.sum(axis=0)
     aps_ge3 = [average_precision_score(Y[:, c], P[:, c]) for c in range(n_sp) if pos_counts[c] >= 3]
     aps_ge1 = [average_precision_score(Y[:, c], P[:, c]) for c in range(n_sp) if pos_counts[c] >= 1]
-    absent_cols = np.flatnonzero(pos_counts == 0)
+    aps_ge3_recs = [average_precision_score(Y[:, c], P[:, c]) for c in range(n_sp) if rec_pos_counts[c] >= 3 and pos_counts[c] >= 1]
+    ap_micro = float(average_precision_score(Y.ravel(), P.ravel())) if Y.sum() > 0 else 0.0
 
-    pred_w = P >= th
-    tp = int((pred_w & (Y == 1)).sum())
-    fp = int((pred_w & (Y == 0)).sum())
-    fn = int(((~pred_w) & (Y == 1)).sum())
+    # Especies biológicamente ausentes (no confundidas con especies presentes cuyas cajas fueron cortadas)
+    bio_absent_cols = np.array([c for c in range(n_sp) if c not in bio_present_global], dtype=np.int64)
+
+    tp = int((PM & (Y == 1)).sum())
+    fp = int((PM & (Y == 0)).sum())
+    fn = int(((~PM) & (Y == 1)).sum())
     prec_w = tp / max(1, tp + fp)
     rec_w = tp / max(1, tp + fn)
     f1_w = 2 * prec_w * rec_w / max(1e-9, prec_w + rec_w)
@@ -189,25 +220,41 @@ def eval_mexico_799_v9(probs_per_file, starts_per_file, ends_per_file, boxes_per
     rec_e = ev_tp / max(1, ev_tp + ev_fn)
     f1_e = 2 * prec_e * rec_e / max(1e-9, prec_e + rec_e)
 
-    absent_false = int(sum(pred_w[:, c].any() for c in absent_cols))
+    prec_e3 = ev_tp_iou03 / max(1, ev_tp_iou03 + ev_fp_iou03)
+    rec_e3 = ev_tp_iou03 / max(1, ev_tp_iou03 + ev_fn_iou03)
+    f1_e3 = 2 * prec_e3 * rec_e3 / max(1e-9, prec_e3 + rec_e3)
+    rec_short = ev_tp_short / max(1, ev_tp_short + ev_fn_short) if (ev_tp_short + ev_fn_short) > 0 else 0.0
+
+    absent_false = int(sum(PM[:, c].any() for c in bio_absent_cols))
+    cal = calibration_metrics(Y, P)
     return {
-        'protocol': 'adaptive_v9' if adaptive else 'historical_300ms',
+        'protocol': 'adaptive_v9_p0' if adaptive else 'historical_300ms_p0',
         'hours': round(total_hours, 2),
+        'n_species_bio_present': len(bio_present_global),
         'n_species_ge3': len(aps_ge3),
         'n_species_ge1': len(aps_ge1),
+        'n_species_ge3_recs': len(aps_ge3_recs),
         'macro_ap_ge3': round(float(np.mean(aps_ge3)), 4) if aps_ge3 else 0.0,
         'median_ap_ge3': round(float(np.median(aps_ge3)), 4) if aps_ge3 else 0.0,
         'macro_ap_ge1': round(float(np.mean(aps_ge1)), 4) if aps_ge1 else 0.0,
+        'macro_ap_ge3_recs': round(float(np.mean(aps_ge3_recs)), 4) if aps_ge3_recs else 0.0,
+        'ap_micro': round(ap_micro, 4),
         'win_precision': round(prec_w, 4),
         'win_recall': round(rec_w, 4),
         'win_f1': round(f1_w, 4),
         'event_precision': round(prec_e, 4),
         'event_recall': round(rec_e, 4),
         'event_f1': round(f1_e, 4),
+        'event_f1_iou03': round(f1_e3, 4),
+        'short_event_recall_lt300ms': round(rec_short, 4),
         'event_fp_per_hour': round(ev_fp / max(1e-6, total_hours), 2),
         'false_species_per_rec': round(float(np.mean(false_sp_per_rec)), 3),
         'absent_species_false': absent_false,
-        'absent_species_total': int(len(absent_cols)),
+        'absent_species_total': int(len(bio_absent_cols)),
+        'brier': cal['brier'],
+        'nll': cal['nll'],
+        'ece_adapt': cal['ece_adapt'],
+        'ece_gt01': cal['ece_gt01'],
     }
 
 

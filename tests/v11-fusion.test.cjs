@@ -33,3 +33,20 @@ test('v11 recording presence head matches Python reference and rewards independe
   const qSingle = f.recordingPresenceProb(singlePeak, new Uint8Array(20), 1.5, PARAMS);
   assert.ok(qMulti > qSingle, `Expected multi-peak (${qMulti}) > single-peak (${qSingle})`);
 });
+
+test('v11 recording presence masks silent frames and responds to non-zero simComb and minSep=4', () => {
+  // All-silent frames must ignore zCol values completely (never leaking -15 or bogus peaks)
+  const loudSilent = new Float32Array([9.0, 9.0, 9.0, 9.0, 9.0, 9.0]);
+  const allSilent = new Uint8Array([1, 1, 1, 1, 1, 1]);
+  const qSil = f.recordingPresenceProb(loudSilent, allSilent, 0.0, PARAMS, { minSep: 4 });
+  assert.ok(qSil < 0.05, `All-silent recording should yield near-zero presence, got ${qSil}`);
+
+  // Non-zero positive prototype similarity (simComb) increases presence probability
+  const z = new Float32Array(12).fill(-2.0);
+  z[2] = 1.2; z[8] = 1.0;
+  const zeroSim = new Float32Array(12).fill(0.0);
+  const posSim = new Float32Array(12).fill(1.2);
+  const qNoSim = f.recordingPresenceProb(z, new Uint8Array(12), 0.5, PARAMS, { minSep: 4, simComb: zeroSim });
+  const qWithSim = f.recordingPresenceProb(z, new Uint8Array(12), 0.5, PARAMS, { minSep: 4, simComb: posSim });
+  assert.ok(qWithSim > qNoSim, `Expected positive simComb (${qWithSim}) > zero simComb (${qNoSim})`);
+});

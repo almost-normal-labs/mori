@@ -24,7 +24,9 @@ sys.path.insert(0, str(ROOT))
 from scripts.v9.eval_utils_v9 import (
     sig_np, logit_np, label_windows_from_boxes,
     apply_bayesian_geo_logodds, acoustic_gated_temporal_v9, eval_mexico_799_v9,
+    paired_file_bootstrap_ap,
 )
+from avescopio.p0_core import PERCH_TTA_EXCL_RADIUS
 
 FEAT_DIR = ROOT.parent / 'tmp/v10_features'
 OUT_DIR = ROOT / 'models/sota-v10'
@@ -46,7 +48,7 @@ def load_site_records(tag, sites):
     return recs
 
 
-def compute_recording_features_for_species(rec, cand_cols, w_p_tta=0.20, w_b3_tta=0.20, max_w=0.0, excl_radius=2):
+def compute_recording_features_for_species(rec, cand_cols, w_p_tta=0.20, w_b3_tta=0.20, max_w=0.0, excl_radius=PERCH_TTA_EXCL_RADIUS):
     """Calcula el tensor secuencial [T, K, 18] para las K especies candidatas de una grabación.
     100% vectorizado, O(T) para archivos largos (CRAT 2h usa bloques locales de 128 ventanas!),
     y estrictamente leave-block-out (|j - t| > excl_radius) en contexto y prototipos!
@@ -452,37 +454,8 @@ def train_v10_seqnet(train_seqs, val_cache, n_cat, device, seeds=(7, 19, 42), ep
 
 
 def fast_paired_bootstrap(pa_files, pb_files, y_files, n_boot=400, seed=2026):
-    Y_full = np.concatenate(y_files, axis=0)
-    act = np.flatnonzero(Y_full.sum(0) >= 3)
-    ya = [y[:, act].astype('float32') for y in y_files]
-    pa = [p[:, act].astype('float32') for p in pa_files]
-    pb = [p[:, act].astype('float32') for p in pb_files]
-
-    def b_ap(Y, P):
-        valid = Y.sum(0) >= 1
-        Yv, Pv = Y[:, valid], P[:, valid]
-        order = np.argsort(-Pv, axis=0)
-        Ys = np.take_along_axis(Yv, order, axis=0)
-        tp = np.cumsum(Ys, axis=0)
-        ranks = np.arange(1, len(Ys) + 1, dtype='float32')[:, None]
-        return float(((tp / ranks * Ys).sum(0) / Ys.sum(0)).mean())
-
-    rng = np.random.default_rng(seed)
-    N = len(ya)
-    diffs = []
-    for _ in range(n_boot):
-        idx = rng.integers(0, N, size=N)
-        Yb = np.concatenate([ya[i] for i in idx], 0)
-        Pa = np.concatenate([pa[i] for i in idx], 0)
-        Pb = np.concatenate([pb[i] for i in idx], 0)
-        diffs.append(b_ap(Yb, Pb) - b_ap(Yb, Pa))
-    arr = np.array(diffs)
-    return {
-        'delta_mean': round(float(arr.mean()), 4),
-        'ci95_low': round(float(np.quantile(arr, 0.025)), 4),
-        'ci95_high': round(float(np.quantile(arr, 0.975)), 4),
-        'p_b_better': round(float((arr > 0).mean()), 4),
-    }
+    """Exact paired bootstrap delegating to sklearn average_precision_score (no tie-breaking drift)."""
+    return paired_file_bootstrap_ap(pa_files, pb_files, y_files, n_boot=n_boot, seed=seed)
 
 
 def main():

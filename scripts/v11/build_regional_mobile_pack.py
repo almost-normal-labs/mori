@@ -22,6 +22,7 @@ import onnxruntime as ort
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from scripts.v9.export_v9_mobile_suite import safe_fp16_pack, safe_int8_weight_pack, prune_bn3_to_799, prune_geo3_to_799
+from avescopio.p0_core import geo_annual_occurrence_grid
 
 V11_DIR = ROOT / 'models/sota-v11'
 PACKS_DIR = V11_DIR / 'mobile-packs'
@@ -39,24 +40,41 @@ REGION_BOXES = {
 }
 
 
-def select_region_species(catalog, region):
+def select_region_species(catalog, region, return_stats=False):
     if region == 'mexico':
-        return [sp for sp in catalog if sp.get('in_mexico_799')]
+        sel = [sp for sp in catalog if sp.get('in_mexico_799')]
+        stats = {'catalog_total': len(catalog), 'selected': len(sel), 'dropped_no_geo': 0, 'dropped_below_occ': len(catalog) - len(sel), 'geo_mode': 'mexico_799_curated'}
+        return (sel, stats) if return_stats else sel
     if region == 'global':
-        return list(catalog)
+        sel = list(catalog)
+        stats = {'catalog_total': len(catalog), 'selected': len(sel), 'dropped_no_geo': 0, 'dropped_below_occ': 0, 'geo_mode': 'global_all'}
+        return (sel, stats) if return_stats else sel
     lat0, lat1, lon0, lon1, occ_min = REGION_BOXES[region]
     lats = np.linspace(lat0, lat1, 8)
     lons = np.linspace(lon0, lon1, 8)
-    pts = np.array([[la, lo, -1.0] for la in lats for lo in lons], dtype='float32')
     sess = ort.InferenceSession(str(GEO3_SRC), providers=['CPUExecutionProvider'])
-    preds = sess.run([sess.get_outputs()[0].name], {sess.get_inputs()[0].name: pts})[0]  # [64, 14057]
-    max_occ = preds.max(axis=0)
+    # P0 fix: aggregate across all 48 weeks (Geomodel V3.0.5 reference annual presence, not week=-1)
+    max_occ = geo_annual_occurrence_grid(sess, sess.get_inputs()[0].name, sess.get_outputs()[0].name, lats, lons)
     selected = []
+    dropped_no_geo = 0
+    dropped_below_occ = 0
     for sp in catalog:
         gi = sp.get('geo3_idx', -1)
-        if gi >= 0 and float(max_occ[gi]) >= occ_min:
+        if gi < 0:
+            dropped_no_geo += 1
+        elif float(max_occ[gi]) >= occ_min:
             selected.append(sp)
-    return selected
+        else:
+            dropped_below_occ += 1
+    stats = {
+        'catalog_total': len(catalog),
+        'selected': len(selected),
+        'dropped_no_geo': dropped_no_geo,
+        'dropped_below_occ': dropped_below_occ,
+        'occ_min': occ_min,
+        'geo_mode': 'geo3_48week_max_8x8',
+    }
+    return (selected, stats) if return_stats else selected
 
 
 def prune_perch_to_subset(perch_idx: np.ndarray, dst_fp32: Path):
@@ -93,7 +111,7 @@ def prune_perch_to_subset(perch_idx: np.ndarray, dst_fp32: Path):
 def build_pack(region: str, include_perch: bool = True, quant: str = 'int8'):
     t0 = time.time()
     catalog = json.loads((V11_DIR / 'avescopio_global_catalog.json').read_text(encoding='utf-8'))
-    sub = select_region_species(catalog, region)
+    sub, coverage_stats = select_region_species(catalog, region, return_stats=True)
     out_dir = PACKS_DIR / region
     out_dir.mkdir(parents=True, exist_ok=True)
     tmp_dir = ROOT.parent / 'tmp/mobile_pack_build'
@@ -145,6 +163,7 @@ def build_pack(region: str, include_perch: bool = True, quant: str = 'int8'):
     manifest = {
         'region': region,
         'species_count': len(sub),
+        'taxonomic_coverage': coverage_stats,
         'license': 'Apache-2.0',
         'files': {},
         'total_mb': 0.0,

@@ -21,6 +21,14 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 from sklearn.metrics import average_precision_score
+from avescopio.p0_core import (
+    PERCH_TTA_EXCL_RADIUS,
+    TTA_WEIGHTS,
+    top_k_independent_peaks_masked,
+    presence_features_masked,
+    recall_at_precision_tiesafe,
+    calibration_metrics,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -62,7 +70,7 @@ def union_candidates(rec, n_cat, th_logit=-4.2):
     return np.flatnonzero(m >= th_logit)
 
 
-def extract_cand_pack(rec, cand, w_tta=0.33, excl_radius=2):
+def extract_cand_pack(rec, cand, w_tta=TTA_WEIGHTS[1], excl_radius=PERCH_TTA_EXCL_RADIUS):
     """Extrae tensores [T, K] compactos para fusión AsymMoE + presencia jerárquica."""
     starts = rec['starts'].astype('float32')
     silent = rec['silent'].astype(bool)
@@ -286,49 +294,20 @@ def asl_loss(z, y, gamma_neg=2.0, m=0.02):
 
 # ==================== HIERARCHICAL PRESENCE HEAD (EXP 2) ====================
 
-def top_k_independent_peaks(vec, silent, k=3, min_sep=3):
-    """Extrae los k picos más altos separados por al menos min_sep ventanas (evita contar 2 veces el mismo canto)."""
-    v = vec.copy()
-    v[silent] = -1e9
-    T = len(v)
-    peaks = []
-    used = np.zeros(T, dtype=bool)
-    for _ in range(k):
-        masked = np.where(used, -1e9, v)
-        idx = int(np.argmax(masked))
-        val = float(masked[idx])
-        if val <= -1e8:
-            peaks.append(-10.0)
-        else:
-            peaks.append(val)
-            a, b = max(0, idx - min_sep), min(T, idx + min_sep + 1)
-            used[a:b] = True
-    return peaks  # [m1, m2, m3]
+def top_k_independent_peaks(vec, silent, k=3, min_sep=PERCH_TTA_EXCL_RADIUS):
+    """Extrae los k picos más altos separados por al menos min_sep ventanas sin usar silencios."""
+    return top_k_independent_peaks_masked(vec, silent, k=k, min_sep=min_sep)
 
 
-def presence_features_for_rec(z_cand, sim_comb, geo_vec, silent):
+def presence_features_for_rec(z_cand, sim_comb, geo_vec, silent, min_sep=PERCH_TTA_EXCL_RADIUS):
     """Calcula vector [K, 7] de presencia por grabación: [m1, m2, m3, mean_top5, top_sim, geo, log(1+T)]."""
-    T, K = z_cand.shape
-    T_eff = max(1, int((~silent).sum()))
-    logT = float(np.log1p(T_eff))
-    out = np.zeros((K, 7), dtype='float32')
-    z_m = z_cand.copy()
-    z_m[silent] = -15.0
-    for c in range(K):
-        col = z_m[:, c]
-        m1, m2, m3 = top_k_independent_peaks(col, silent, k=3, min_sep=3)
-        kk = min(5, T_eff)
-        top5 = np.partition(col, -kk)[-kk:]
-        top_idx = np.argpartition(col, -kk)[-kk:]
-        out[c] = [m1 / 4.0, m2 / 4.0, m3 / 4.0, float(top5.mean()) / 4.0,
-                  float(sim_comb[top_idx, c].mean()), float(geo_vec[c]) / 3.0, logT / 6.0]
-    return out
+    return presence_features_masked(z_cand, sim_comb, geo_vec, silent, min_sep=min_sep)
 
 
 class PresenceHead(nn.Module):
     def __init__(self):
         super().__init__()
-        self.net = nn.Sequential(nn.Linear(7, 16), nn.GELU(), nn.Linear(16, 1))
+        self.net = nn.Sequential(nn.Linear(7, 16), nn.GELU(approximate='tanh'), nn.Linear(16, 1))
         # Initialize close to m1
         self.lin = nn.Linear(7, 1)
 
@@ -339,61 +318,37 @@ class PresenceHead(nn.Module):
 # ==================== RICH FIELD-UTILITY METRICS (J) ====================
 
 def recall_at_precision(y_true, y_prob, min_prec=0.75):
-    """Máximo recall alcanzable en la curva PR exigiendo precisión >= min_prec."""
-    order = np.argsort(-y_prob)
-    ys = y_true[order].astype('float64')
-    tot_pos = ys.sum()
-    if tot_pos <= 0:
-        return 0.0, 0.5
-    tp = np.cumsum(ys)
-    prec = tp / np.arange(1, len(ys) + 1)
-    rec = tp / tot_pos
-    ok = np.flatnonzero(prec >= min_prec)
-    if len(ok) == 0:
-        return 0.0, 1.0
-    best_i = int(ok[-1])
-    return float(rec[best_i]), float(y_prob[order[best_i]])
+    """Máximo recall alcanzable en la curva PR exigiendo precisión >= min_prec (tie-safe)."""
+    rec, th, _ = recall_at_precision_tiesafe(y_true, y_prob, min_prec=min_prec)
+    return rec, th
 
 
-def full_field_metrics(probs_files, starts_l, ends_l, boxes_l, n_sp, th=0.50, adaptive=True, pred_mask_files=None):
-    """Calcula TODAS las métricas de campo: Macro AP, R@P75, R@P80, WinR/P/F1, EvR/F1, RecSpR/P, ExpSpR, J."""
+def full_field_metrics(probs_files, starts_l, ends_l, boxes_l, n_sp, th=0.50, adaptive=True, pred_mask_files=None, rec_probs_files=None):
+    """Evalúa independientemente:
+      1) Probabilidades por ventana (AP, AP_micro, R@P75/80 tie-safe, Brier, ECE)
+      2) Probabilidades de presencia por grabación q_rc (RecAP, RecR@P80, RecBrier, RecECE)
+      3) Máscara binaria del decodificador (WinP/R/F1, Event-F1 bipartito, FP/h, falsas/grab, ausentes biológicas).
+    """
     y_files = [label_windows_from_boxes(s, e, b, n_sp, adaptive=adaptive) for s, e, b in zip(starts_l, ends_l, boxes_l)]
     Y = np.concatenate(y_files, axis=0)
     P = np.concatenate(probs_files, axis=0)
 
-    r75, th75 = recall_at_precision(Y.ravel(), P.ravel(), 0.75)
-    r80, th80 = recall_at_precision(Y.ravel(), P.ravel(), 0.80)
+    r75, th75, p75_real = recall_at_precision_tiesafe(Y.ravel(), P.ravel(), 0.75)
+    r80, th80, p80_real = recall_at_precision_tiesafe(Y.ravel(), P.ravel(), 0.80)
 
-    # Recording-level species PR curve using max prob per recording
-    Y_rec = np.stack([y.any(axis=0) for y in y_files], axis=0)  # [R, n_sp]
-    P_rec = np.stack([p.max(axis=0) for p in probs_files], axis=0)
-    rec_r80, _ = recall_at_precision(Y_rec.ravel(), P_rec.ravel(), 0.80)
+    # Recording-level biological presence & scoring (uses q_rc when provided, else max window prob)
+    Y_rec = np.zeros((len(boxes_l), n_sp), dtype=bool)
+    for fi, bx in enumerate(boxes_l):
+        for sp, bl in bx.items():
+            if bl and 0 <= int(sp) < n_sp:
+                Y_rec[fi, int(sp)] = True
+    P_rec = np.stack([p.max(axis=0) for p in probs_files], axis=0) if rec_probs_files is None else np.stack(rec_probs_files, axis=0)
+    rec_r80, _, _ = recall_at_precision_tiesafe(Y_rec.ravel(), P_rec.ravel(), 0.80)
+    rec_ap = float(average_precision_score(Y_rec.ravel(), P_rec.ravel())) if Y_rec.any() else 0.0
+    rec_cal = calibration_metrics(Y_rec, P_rec)
 
-    # Standard metrics (or custom binary mask if hierarchical 2-stage decoding used!)
-    if pred_mask_files is None:
-        m = eval_mexico_799_v9(probs_files, starts_l, ends_l, boxes_l, n_sp=n_sp, th=th, adaptive=adaptive)
-        PM_files = [p >= th for p in probs_files]
-    else:
-        # Score probs for AP, and custom mask for operating point metrics!
-        m_ap = eval_mexico_799_v9(probs_files, starts_l, ends_l, boxes_l, n_sp=n_sp, th=th, adaptive=adaptive)
-        PM_files = pred_mask_files
-        PM = np.concatenate(PM_files, axis=0)
-        tp = int((PM & (Y == 1)).sum())
-        fp = int((PM & (Y == 0)).sum())
-        fn = int(((~PM) & (Y == 1)).sum())
-        wp = tp / max(1, tp + fp); wr = tp / max(1, tp + fn)
-        wf1 = 2 * wp * wr / max(1e-9, wp + wr)
-        absent_cols = np.flatnonzero(Y.sum(0) == 0)
-        aus = int(sum(PM[:, c].any() for c in absent_cols))
-        # Event metrics using mask as binary prob
-        m_ev = eval_mexico_799_v9([pm.astype('float32') for pm in PM_files], starts_l, ends_l, boxes_l, n_sp=n_sp, th=0.5, adaptive=adaptive)
-        m = dict(m_ap)
-        m.update({
-            'win_precision': round(wp, 4), 'win_recall': round(wr, 4), 'win_f1': round(wf1, 4),
-            'event_precision': m_ev['event_precision'], 'event_recall': m_ev['event_recall'],
-            'event_f1': m_ev['event_f1'], 'event_fp_per_hour': m_ev['event_fp_per_hour'],
-            'absent_species_false': aus,
-        })
+    PM_files = [p >= th for p in probs_files] if pred_mask_files is None else pred_mask_files
+    m = eval_mexico_799_v9(probs_files, starts_l, ends_l, boxes_l, n_sp=n_sp, th=th, adaptive=adaptive, pred_mask_per_file=PM_files)
 
     # Recording-level species recall/precision at operating point
     P_rec_bin = np.stack([pm.any(axis=0) for pm in PM_files], axis=0)
@@ -411,9 +366,12 @@ def full_field_metrics(probs_files, starts_l, ends_l, boxes_l, n_sp, th=0.50, ad
 
     J = 0.30 * m['macro_ap_ge3'] + 0.30 * r75 + 0.20 * r80 + 0.20 * rec_r80
     m.update({
-        'r_at_p75': round(r75, 4), 'th_at_p75': round(th75, 4),
-        'r_at_p80': round(r80, 4), 'th_at_p80': round(th80, 4),
+        'r_at_p75': round(r75, 4), 'th_at_p75': round(th75, 4), 'p75_realized': round(p75_real, 4),
+        'r_at_p80': round(r80, 4), 'th_at_p80': round(th80, 4), 'p80_realized': round(p80_real, 4),
+        'rec_sp_ap': round(rec_ap, 4),
         'rec_sp_r_at_p80': round(rec_r80, 4),
+        'rec_brier': rec_cal['brier'],
+        'rec_ece_adapt': rec_cal['ece_adapt'],
         'rec_sp_recall': round(rec_sp_r, 4), 'rec_sp_precision': round(rec_sp_p, 4),
         'exp_species_hit': exp_hit, 'exp_species_total': exp_tot,
         'exp_species_recall': round(exp_hit / max(1, exp_tot), 4),
@@ -448,25 +406,32 @@ def apply_fusion_on_packs(packs, n_cat, model, use_temp=True):
 
 
 def hierarchical_decode(probs_files, z_cand_list, packs, pres_head, n_cat,
-                        h_th=0.50, q_th=0.55, l_th=0.18, sim_min=0.05, a_min=-2.0):
+                        h_th=0.50, q_th=0.55, l_th=0.18, sim_min=0.05, a_min=-2.0,
+                        strict_no_new_species=False, return_rec_probs=False):
     """Decodificación jerárquica en 2 etapas:
       Etapa A: presencia confiable por grabación q_rc (con 3 picos independientes + -log(1+T)).
       Etapa B: rescate condicionado de ventanas débiles SOLO para especies confirmadas (q_rc >= q_th)
                cuando existe evidencia acústica local (max(z_b, z_p) >= a_min) y/o similitud a prototipo (sim >= sim_min).
-    Garantía: si q_th admite el mismo o menor conjunto de especies que h_th, CERO nuevas especies fantasma!
+    Si strict_no_new_species=True, solo rescata ventanas de especies que ya superaron h_th en la grabación,
+    garantizando matemáticamente CERO especies fantasma adicionales respecto al umbral alto h_th.
     """
     pres_head.eval()
     mask_files = []
+    rec_q_files = []
     with torch.no_grad():
         for p_mat, zc, pk in zip(probs_files, z_cand_list, packs):
-            T = len(pk['starts'])
             sil = pk['silent']
             cand = pk['cand']
             mask = (p_mat >= h_th)
+            mask[sil] = False
+            q_full = np.zeros((n_cat,), dtype='float32')
             if len(cand) > 0:
                 pf = presence_features_for_rec(zc, pk['sim_comb'], pk['geo'][0], sil)
                 q_rc = sig_np(pres_head(torch.tensor(pf, dtype=torch.float32)).numpy())  # [K]
+                q_full[cand] = q_rc
                 admitted = q_rc >= q_th
+                if strict_no_new_species:
+                    admitted = admitted & mask[:, cand].any(axis=0)
                 if admitted.any():
                     p_c = p_mat[:, cand]
                     ev_loc = np.maximum(pk['z_b'], pk['z_p'])
@@ -476,6 +441,9 @@ def hierarchical_decode(probs_files, z_cand_list, packs, pres_head, n_cat,
                     mask[:, cand] = mask[:, cand] | rescue
             mask[sil] = False
             mask_files.append(mask)
+            rec_q_files.append(q_full)
+    if return_rec_probs:
+        return mask_files, rec_q_files
     return mask_files
 
 
