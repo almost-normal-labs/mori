@@ -77,7 +77,7 @@ All 5 held-out sites were downloaded directly from WABAD v4 (Zenodo `20513304`) 
 
 ---
 
-## 2b. Mori v12 Update — Learned Expert-Gated Head (`mori-v12-p1.1`)
+## 2b. mori. v1 Update — Learned Expert-Gated Head (`mori-v12-p1.1`)
 
 v12 addresses caveats (1)–(2) above with an **equal 3-view TTA protocol for every system** and a learned `~2 MB` head trained leave-site-out on the 6 calibration/validation sites. On the same 5 held-out sites (species with ≥3 positive windows, `96` site-species; values not comparable to Table 1):
 
@@ -87,7 +87,7 @@ v12 addresses caveats (1)–(2) above with an **equal 3-view TTA protocol for ev
 | BirdNET+ V3.0 + GeoV3 | 0.4993 | 8.2% | 25.9% | 0.111 | 0.157 | 0.120 | 33 |
 | v9 Dual Lineal | 0.5377 | 77.8% | 19.3% | 0.262 | 0.184 | 0.116 | 8 |
 | v11 Noisy-OR | 0.5217 | 7.7% | 28.3% | 0.105 | 0.157 | 0.111 | 49 |
-| **Mori v12 · inductive** | **0.5410** | 66.0% | 33.9% | **0.422** | **0.244** | **0.163** | 36 |
+| **mori. v1 · inductive** | **0.5410** | 66.0% | 33.9% | **0.422** | **0.244** | **0.163** | 36 |
 
 v12 achieves the best Window F1 on 5/5 sites and higher Macro AP than Perch 2.0, BirdNET+ V3.0 and v11 on 5/5 sites, but is tied with v9 in Macro AP (higher on 2/5 sites) and produces more ghost species than v9, Perch 2.0 and BirdNET+ V3.0. Per-site tables, training protocol and limitations: [`REPORT_MORI_V12.md`](REPORT_MORI_V12.md).
 

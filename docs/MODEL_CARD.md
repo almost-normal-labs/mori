@@ -1,4 +1,66 @@
-# Mori Global v11 — Model Card (Open Science Release)
+# mori. v1 — Model Card (Open Science Release)
+
+- **Organization:** **Almost Normal Labs**
+- **Product:** **mori.** *(internal package codename `avescopio`)*
+- **Public versions:** **`mori. v1`** (full PC/server stack) and **`mori. v1 Pocket`** (quantized offline ONNX packs)
+- **Technical release ID:** `mori-v12-p1.1` (2026-12-15). Code paths keep the technical names (`avescopio/`, `models/mori-v12/`, `scripts/v12/`) for backward compatibility.
+- **License (code, head & foundation weights):** `Apache-2.0`
+- **Sample rate:** `32,000 Hz` native (mono)
+- **Taxonomic coverage:** `11,377` taxa (`9,788` birds), same catalog as v11.
+
+---
+
+## 1. Architecture
+
+`mori. v1` is a learned **expert-gated head** (`2.02 MB` PyTorch `mori-v12-p1.pt`; `1.08 MB` standalone ONNX FP16 + `4 KB` presence head) on top of three open, unmodified foundations:
+
+- **Google Perch 2.0** (`5.0 s` window)
+- **Cornell BirdNET+ V3.0 Global 12K** (`3.0 s` window)
+- **Cornell BirdNET+ Geomodel V3.0.5** (occurrence prior as a log-odds feature)
+
+Per window and candidate species it reads 32 species-agnostic features (per-expert logits and margins, expert disagreement, local and recording context, SNR/activity, Geomodel delta) through a gating MLP + window MLP, with expert dropout `0.15` and post-hoc calibration. The BirdCODE expert slot is reserved but **unused** in this release. It replaces the v11 Noisy-OR + hierarchical decoder.
+
+## 2. Deployment tiers
+
+| Tier | Coverage | Size | Runtime |
+|---|---|---:|---|
+| **`mori. v1`** (PC/server) | `11,377` taxa | `~760 MB` (foundations + `2.02 MB` head) | CPU/GPU, PyTorch or ONNX Runtime |
+| **`mori. v1 Pocket` · Global Dual** (Perch + BN3 + Geomodel + v1 ONNX) | `11,377` taxa | `182.43 MB` | ONNX Runtime Mobile (Android/iOS), Python |
+| **`mori. v1 Pocket` · Mexico Dual** | `799` spp. | `~72.2 MB` | ONNX Runtime Mobile, Python |
+| **`mori. v1 Pocket` · Europe light** (BN3 + Geomodel + v1 ONNX, no Perch) | `633` spp. | `~35.1 MB` | ONNX Runtime Mobile, Python |
+
+Pocket packs: ONNX opset 18, per-channel INT8 + FP16, zero PyTorch, zero custom ops.
+
+## 3. Scope of testing (what was and was not measured)
+
+- **Training:** leave-site-out out-of-fold on 6 WABAD v4 sites (`ARD`, `DUNAS`, `SPMCO`, `CRUZ`, `CB`, `PUUL`), 3 folds × 2 inner folds, seeds 7/19/42, 8 epochs. Default preset `inductive`; `adaptive` available.
+- **Held-out evaluation:** **5 sites on 5 continents**, never used for training: `DEVA` New Caledonia (Oceania), `BMT` Pantanal (South America), `DONG` Cát Tiên (Asia), `BOLIN` Doñana (Europe), `BUR` Burkina Faso (Africa). `5.48 h` of audio, `96` site-species with ≥3 positive windows. This is **site**-held-out, not continent-held-out (training sites are mostly in the Americas/Pacific; a continent-held-out protocol is pending).
+- **Equal 3-view TTA:** every model in the comparison (Perch 2.0, BirdNET+ V3.0, v9 Dual, v11 Noisy-OR, `mori. v1`) gets the same 3-view TTA. These numbers are **not** comparable with the v11 archive tables below, which used dense TTA on v11 only and a different species filter.
+- **Results (5-site mean, inductive):** Macro AP (≥3) `0.541` (v9 `0.538`, v11 `0.522`, BirdNET+ V3.0 `0.499`, Perch 2.0 `0.478`); Window F1 `0.422` (best on 5/5 sites; previous best `0.262`); R@P80 `0.244`; window precision `66.0%`.
+- **Ghost species (reported but absent):** `36` in total over the 5 sites — more than v9 (`8`), Perch 2.0 (`25`) and BirdNET+ V3.0 (`33`); fewer only than v11 (`49`). Macro AP is statistically **tied** with v9 (higher on only 2/5 sites). No confidence intervals: sites are small (`0.5–1.5 h`).
+- **Not yet measured:** INT8 accuracy of the `mori. v1 Pocket` packs on the 5 sites (`report_v12_global_dual_int8.json` not in the repository); Mexico 799 with the v1 head; external competitors such as AudioProtoPNet, ConvNeXT-Base or BirdMAE (notebook ready, `report_mori_v1_vs_external_competitors.json` not in the repository); latency and battery on real phones.
+- **Web UI status:** `web/dist/` is the **legacy TF.js / v11** browser prototype. It does **not** run `mori. v1` or `mori. v1 Pocket`; there is no `onnxruntime-web` runner yet. `mori. v1 Pocket` is ready for **ONNX Runtime Mobile (Android/iOS)** and **Python**.
+
+Full report: [`REPORT_MORI_V12.md`](REPORT_MORI_V12.md).
+
+## 4. Intended use & verification rule
+
+Passive acoustic monitoring, biodiversity surveys, ecological research and offline citizen science. Novel range records, threatened species and rare single-clip detections **must be verified by a human** listening to the saved clip and inspecting the spectrogram. Dense choruses (`>=5` simultaneous species) and very short calls (`<300 ms`) remain hard for 3–5 s spectrogram backbones.
+
+## 5. Provenance & licenses
+
+| Component | Upstream source | License |
+|---|---|---|
+| mori. (`avescopio`) code, `mori. v1` head, Pocket pack builder | Almost Normal Labs | **Apache-2.0** |
+| Google Perch 2.0 | Google DeepMind (Kaggle Models) | **Apache-2.0** |
+| BirdNET+ V3.0 Global 12K & Geomodel V3.0.5 | K. Lisa Yang Center for Conservation Bioacoustics, Cornell Lab of Ornithology (Zenodo 24362980) | **Apache-2.0** |
+| Evaluation soundscapes (WABAD v4, Zenodo 20513304) | WABAD Consortium | Metadata lists `CC BY 4.0`; description notes a non-commercial restriction. No WABAD audio is redistributed; see [`LICENSE_AND_PROVENANCE.md`](LICENSE_AND_PROVENANCE.md). |
+
+---
+
+## Archive · v11 (`mori-global-v11`, 2026-12-12)
+
+*Historical reference. Figures below belong to v11 (Noisy-OR + hierarchical decoder, dense TTA on v11 only) and to the v11 mobile packs; they do not describe `mori. v1` or `mori. v1 Pocket`.*
 
 - **Organization:** **Almost Normal Labs**
 - **Product:** **mori.** *(internal package codename `avescopio`)*
@@ -9,7 +71,7 @@
 
 ---
 
-## 1. Architecture Summary
+### 1. Architecture Summary
 
 Mori Global v11 is a **zero-leakage, 100% Apache 2.0** dual-foundation bioacoustic engine with **one unified model** and a **3-level field sensitivity selector**:
 
@@ -27,9 +89,9 @@ Mori Global v11 is a **zero-leakage, 100% Apache 2.0** dual-foundation bioacoust
 
 ---
 
-## 2. Deployment Tiers & Sensitivity Modes
+### 2. Deployment Tiers & Sensitivity Modes
 
-### Deployment Tiers
+#### Deployment Tiers
 | Tier | Coverage | Total Size | Runtime |
 |---|---|---:|---|
 | **PC Global (`global_v11`)** | `11,377` taxa (`9,788` birds) | `~760 MB` | RTX GPU / CPU (ONNX Runtime) |
@@ -37,14 +99,14 @@ Mori Global v11 is a **zero-leakage, 100% Apache 2.0** dual-foundation bioacoust
 | **Offline Mobile — Dual Regional Pack (e.g., Mexico 799)** | `799` species | **`71.10 MB`** (Perch Spatial FP16 + BN3 INT8 + Geo FP16) | Phone / Browser Offline (`0.6937` vs `0.7015` v11 PC AP in Mexico) |
 | **Offline Mobile — Ultra-Light Regional Pack (e.g., Europe 633 / Mexico 799)** | `633–799` species | **`34.0–34.8 MB`** (BN3 INT8 + Geo FP16) | Older Phones / Low-RAM Browsers Offline |
 
-### Sensitivity Selector (Same Model, 3 Operating Presets)
+#### Sensitivity Selector (Same Model, 3 Operating Presets)
 - **`cientifico` (Ultra-Clean):** maximum precision and minimum ghost species for strict biodiversity audits.
 - **`investigador` (Balanced Hierarchical — Default):** highest window F1 with 2-stage presence-gated recall rescue and zero extra ghost species.
 - **`excursionista` (High Expedition Recall):** maximizes recording-level (`~78–82%`) and expedition-level (`~88–91%`) species discovery for hikers and field exploration.
 
 ---
 
-## 3. Intended Use, Limitations & Honest Field Guidelines
+### 3. Intended Use, Limitations & Honest Field Guidelines
 
 - **Intended Use:** Passive acoustic monitoring (PAM), biodiversity surveys, ecological research, and offline citizen-science birding across all continents.
 - **Limitations (Explicitly Measured):**
@@ -55,7 +117,7 @@ Mori Global v11 is a **zero-leakage, 100% Apache 2.0** dual-foundation bioacoust
 
 ---
 
-## 4. Provenance, Licenses & Attribution
+### 4. Provenance, Licenses & Attribution
 
 | Component | Upstream Source | License |
 |---|---|---|
@@ -63,13 +125,3 @@ Mori Global v11 is a **zero-leakage, 100% Apache 2.0** dual-foundation bioacoust
 | Google Perch 2.0 foundation weights | Google DeepMind (Kaggle Models) | **Apache-2.0** |
 | BirdNET+ V3.0 Global 12K & Geomodel V3.0.5 | K. Lisa Yang Center for Conservation Bioacoustics, Cornell Lab of Ornithology (Zenodo 24362980) | **Apache-2.0** |
 | Evaluation & calibration soundscapes (WABAD v4, Zenodo 20513304) | WABAD Consortium | **Dataset notice:** Zenodo structured metadata lists `CC BY 4.0`, while the textual description notes a non-commercial restriction (`CC BY-NC`). No WABAD audio is redistributed in this release; see `LICENSE_AND_PROVENANCE.md` for full legal clarity. |
-
----
-
-## Update · Mori v12 (`mori-v12-p1.1`, 2026-12-15)
-
-- **Artifact:** `models/mori-v12/mori-v12-p1.pt` (`~2.0 MB`, Apache-2.0), with `manifest.json` and the official report JSON.
-- **What changes:** the v11 Noisy-OR + hierarchical decoder is replaced by a learned expert-gated head (32 species-agnostic features per window, gating MLP + window MLP, expert dropout `0.15`, post-hoc calibration). Same foundations: Perch 2.0 + BirdNET+ V3.0 + Geomodel V3.0.5. The BirdCODE expert slot is reserved but **unused** in this release.
-- **Training:** leave-site-out OOF on `ARD`, `DUNAS`, `SPMCO`, `CRUZ`, `CB`, `PUUL` (3 folds × 2 inner folds, seeds 7/19/42, 8 epochs). Default preset `inductive`; `adaptive` available.
-- **Held-out evaluation (5 sites, 5 continents, equal 3-view TTA):** Macro AP (≥3) `0.541` (v9 `0.538`, v11 `0.522`, BirdNET+ V3.0 `0.499`, Perch 2.0 `0.478`); Window F1 `0.422` (best previous `0.262`); R@P80 `0.244`; ghost species `36` (v9 `8`, Perch `25`, BirdNET+ `33`, v11 `49`).
-- **Limitations:** AP is tied with v9 (v12 higher on 2/5 sites); more ghost species and lower window precision (`66%`) than v9; no continent-held-out protocol, no BirdCODE, no external competitor benchmark yet; Mexico 799 and offline mobile packs not re-evaluated with v12. Full details: [`REPORT_MORI_V12.md`](REPORT_MORI_V12.md).
