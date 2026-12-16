@@ -111,38 +111,58 @@ print(f"GPU={'SI' if has_gpu else 'NO'} | Paquete: {PACK_DIR}")
         ),
         md("## Paso 3 · Descargar los 5 sitios reservados de WABAD v4 (5.48 h)"),
         code(
-            """import time, zipfile
+            """import time, urllib.request, zipfile
 from urllib.parse import quote
 
-ZENODO = "https://zenodo.org/api/records/20513304/files"
+ZENODO_WEB = "https://zenodo.org/records/20513304/files"
+ZENODO_API = "https://zenodo.org/api/records/20513304/files"
+UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
-def download_file(url: str, dst: pathlib.Path, retries: int = 5):
+def find_in_drive(fname: str) -> pathlib.Path | None:
+    for base in (WABAD_META_DRIVE, SAVE_ROOT):
+        if base.exists():
+            hits = list(base.rglob(fname))
+            if hits and hits[0].stat().st_size > 0:
+                return hits[0]
+    return None
+
+def download_zenodo(fname: str, dst: pathlib.Path, retries: int = 4):
     dst.parent.mkdir(parents=True, exist_ok=True)
     if dst.exists() and dst.stat().st_size > 0:
-        print(f"  OK (caché) {dst.name} ({dst.stat().st_size/1e6:.1f} MB)")
+        print(f"  OK (caché local) {dst.name} ({dst.stat().st_size/1e6:.1f} MB)")
         return dst
+    cached = find_in_drive(fname)
+    if cached is not None:
+        shutil.copy2(cached, dst)
+        print(f"  OK (Drive) {dst.name} ({dst.stat().st_size/1e6:.1f} MB)")
+        return dst
+    q = quote(fname)
+    urls = [f"{ZENODO_WEB}/{q}?download=1", f"{ZENODO_API}/{q}/content"]
     part = dst.with_suffix(dst.suffix + ".part")
+    last_err = ""
     for attempt in range(1, retries + 1):
-        print(f"  Descargando {dst.name} (intento {attempt}/{retries})...", flush=True)
-        res = subprocess.run(
-            ["curl", "-fL", "--retry", "3", "--retry-delay", "3", "-o", str(part), url],
-            check=False,
-        )
-        if res.returncode == 0 and part.exists() and part.stat().st_size > 0:
-            part.replace(dst)
-            print(f"  OK {dst.name} ({dst.stat().st_size/1e6:.1f} MB)")
-            return dst
-        time.sleep(min(20, 3 * attempt))
-    raise RuntimeError(f"No se pudo descargar {url}")
+        for url in urls:
+            print(f"  Descargando {fname} (intento {attempt}/{retries})...", flush=True)
+            res = subprocess.run(
+                ["curl", "-fL", "-sS", "-A", UA, "-w", " HTTP=%{http_code}", "--retry", "2", "--retry-delay", "2", "-o", str(part), url],
+                capture_output=True, text=True, check=False,
+            )
+            if res.returncode == 0 and part.exists() and part.stat().st_size > 0:
+                part.replace(dst)
+                print(f"  OK {dst.name} ({dst.stat().st_size/1e6:.1f} MB)")
+                return dst
+            last_err = f"{res.stdout.strip()} {res.stderr.strip()}".strip()
+            print(f"    Falló ({url}): {last_err}", flush=True)
+            time.sleep(3)
+        time.sleep(min(20, 4 * attempt))
+    raise RuntimeError(f"No se pudo descargar {fname} desde Zenodo ({last_err}).")
 
 for fname in ("Metadata.csv", "Pooled annotations.csv"):
-    drive_copy = WABAD_META_DRIVE / fname
-    local_dst = WABAD_DIR / fname
-    if drive_copy.exists() and not local_dst.exists():
-        shutil.copy2(drive_copy, local_dst)
-        print(f"  OK (Drive) {fname}")
-    else:
-        download_file(f"{ZENODO}/{quote(fname)}/content", local_dst)
+    download_zenodo(fname, WABAD_DIR / fname)
+    # Guardar copia en Drive para futuras corridas
+    WABAD_META_DRIVE.mkdir(parents=True, exist_ok=True)
+    if not (WABAD_META_DRIVE / fname).exists():
+        shutil.copy2(WABAD_DIR / fname, WABAD_META_DRIVE / fname)
 
 for site in TEST_SITES:
     sdir = WABAD_DIR / site
@@ -150,7 +170,7 @@ for site in TEST_SITES:
     if wavs:
         print(f"  OK (extraído) {site:5s}: {len(wavs)} audios")
         continue
-    zpath = download_file(f"{ZENODO}/{site}.zip/content", WABAD_DIR / f"{site}.zip")
+    zpath = download_zenodo(f"{site}.zip", WABAD_DIR / f"{site}.zip")
     sdir.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(zpath) as zf:
         zf.extractall(sdir)
@@ -168,7 +188,10 @@ import onnxruntime as ort
 import soundfile as sf
 from scipy.signal import resample_poly
 
-from avescopio.p0_core import clean_boxes, geo_annual_occurrence, label_windows_from_boxes, taxon_key
+from avescopio.p0_core import geo_annual_occurrence
+from avescopio.v12_model import taxon_key
+from scripts.v9.eval_utils_v9 import label_windows_from_boxes
+from scripts.v11.exp1_2_moe_hierarchical_v11 import clean_boxes
 from scripts.v12.birdcode_adapter import SR
 from scripts.v12.extract_v12_features import extract_recording, file_digest
 
@@ -194,7 +217,7 @@ for i, row in enumerate(labels_raw):
 meta_rows = list(csv.DictReader((WABAD_DIR / "Metadata.csv").read_text(encoding="latin-1").splitlines()))
 site_coords = {r["Site ID"].strip().rstrip("*"): (float(r["Latitude"]), float(r["Longitude"])) for r in meta_rows}
 recon = json.loads((REPO_DIR / "models/sota-v11/taxonomic_reconciliation.json").read_text(encoding="utf-8"))
-synonyms = recon.get("synonyms", recon) if isinstance(recon, dict) else {}
+synonyms = dict(recon.get("synonyms_table", recon.get("synonyms", {}))) if isinstance(recon, dict) else {}
 syn_low = {taxon_key(k): taxon_key(v) for k, v in synonyms.items() if isinstance(v, str)}
 cat_by_key = {taxon_key(r["scientific"]): r["id"] for r in pack_catalog}
 
