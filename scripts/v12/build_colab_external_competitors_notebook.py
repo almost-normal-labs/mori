@@ -84,7 +84,7 @@ print("Modelos a evaluar:", [m[0] for m in MODELS_TO_RUN])
 subprocess.run(["nvidia-smi"], check=False)
 subprocess.run(
     [sys.executable, "-m", "pip", "-q", "install", "--upgrade",
-     "transformers", "accelerate", "torchaudio", "timm", "onnxruntime",
+     "transformers>=4.44,<5.0", "accelerate", "torchaudio", "timm", "onnxruntime",
      "soundfile", "scipy", "scikit-learn", "numpy", "huggingface_hub"],
     check=True,
 )

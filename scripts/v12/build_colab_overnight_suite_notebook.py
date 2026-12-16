@@ -95,7 +95,7 @@ subprocess.run(["nvidia-smi"], check=False)
 ort_pkg = "onnxruntime-gpu" if has_gpu else "onnxruntime"
 subprocess.run(
     [sys.executable, "-m", "pip", "-q", "install", "--upgrade",
-     ort_pkg, "transformers", "accelerate", "torchaudio", "timm",
+     ort_pkg, "transformers>=4.44,<5.0", "accelerate", "torchaudio", "timm",
      "soundfile", "scipy", "scikit-learn", "numpy", "huggingface_hub"],
     check=True,
 )
