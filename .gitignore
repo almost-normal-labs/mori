@@ -11,3 +11,5 @@
 *.m4a
 tmp/
 .env
+.v12_local/
+!models/mori-v12/*.pt

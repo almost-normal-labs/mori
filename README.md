@@ -9,7 +9,23 @@ Evaluated across **6 inhabited continents** (`531` real recordings, `10.90 h`, `
 
 ---
 
-## Key Results (5 Sites Never Used for Calibration · 329 Recordings · 247 Distinct Wild Species)
+## New · Mori v12 (`mori-v12-p1.1`, 2026-12-15)
+
+A `~2 MB` learned expert-gated head over the same open foundations (Perch 2.0 + BirdNET+ V3.0 + Geomodel V3.0.5), trained leave-site-out on 6 WABAD v4 sites and evaluated on 5 held-out sites on 5 continents with **equal 3-view TTA for every model** ([full report](docs/REPORT_MORI_V12.md) · [weights & JSON](models/mori-v12/)).
+
+| Model (5 held-out sites, mean) | Macro AP (≥3) | WinP | WinR | WinF1 | R@P80 | Ghost spp. |
+|---|---:|---:|---:|---:|---:|---:|
+| Perch 2.0 + GeoV3 | 0.478 | 71.2% | 16.5% | 0.205 | 0.100 | 25 |
+| BirdNET+ V3.0 + GeoV3 | 0.499 | 8.2% | 25.9% | 0.111 | 0.157 | 33 |
+| v9 Dual Lineal | 0.538 | **77.8%** | 19.3% | 0.262 | 0.184 | **8** |
+| v11 Noisy-OR | 0.522 | 7.7% | 28.3% | 0.105 | 0.157 | 49 |
+| **Mori v12 · inductive** | **0.541** | 66.0% | **33.9%** | **0.422** | **0.244** | 36 |
+
+v12 has the best Window F1 on 5/5 sites and beats Perch 2.0, BirdNET+ V3.0 and v11 in Macro AP on 5/5 sites. Its Macro AP is statistically tied with v9 (higher on 2/5 sites), and it reports more ghost species than v9, Perch 2.0 and BirdNET+ V3.0. BirdCODE was not used in this run; Mexico 799 and the mobile packs still refer to v11. These numbers use a different protocol from the v11 table below and are not directly comparable to it.
+
+---
+
+## Mori Global v11 · Key Results (5 Sites Never Used for Calibration · 329 Recordings · 247 Distinct Wild Species)
 
 *Note on geographic split: calibration used 4 Americas/Pacific sites (`ARD` Argentina, `CRUZ` Costa Rica, `DUNAS` Brazil, `PUUL` Hawaii) and validation used `SPMCO` (Colombia) and `CB` (Canada). Thus all 5 test sites are held-out sites never used for calibration, while Asia, Europe, and Africa are completely unseen continents (23 of the 247 mapped species also appear in calibration/validation sites).*
 
@@ -56,11 +72,12 @@ node --test tests/inference-cpu.test.cjs
 ---
 
 ## Documentation & Open Science
+- [Mori v12 Official Report](docs/REPORT_MORI_V12.md)
 - [Full Technical Paper](docs/PAPER_MORI_GLOBAL.md)
 - [Model Card](docs/MODEL_CARD.md)
 - [Licenses, Attribution & Dataset Provenance](docs/LICENSE_AND_PROVENANCE.md)
 
-*Note: Foundation weights (`Perch 2.0`, `BirdNET+ V3.0`, `Geomodel V3.0.5`) and compiled offline mobile `.onnx` packs are distributed separately (Hugging Face / Zenodo) to keep this Git repository lightweight; internal Python package paths retain codename `avescopio` for backward compatibility.*
+*Note: the Mori v12 head (`models/mori-v12/mori-v12-p1.pt`, 2 MB) is versioned in this repository. Foundation weights (`Perch 2.0`, `BirdNET+ V3.0`, `Geomodel V3.0.5`) and compiled offline mobile `.onnx` packs are distributed separately (Hugging Face / Zenodo) to keep this Git repository lightweight; internal Python package paths retain codename `avescopio` for backward compatibility.*
 
 ---
 

@@ -63,3 +63,13 @@ Mori Global v11 is a **zero-leakage, 100% Apache 2.0** dual-foundation bioacoust
 | Google Perch 2.0 foundation weights | Google DeepMind (Kaggle Models) | **Apache-2.0** |
 | BirdNET+ V3.0 Global 12K & Geomodel V3.0.5 | K. Lisa Yang Center for Conservation Bioacoustics, Cornell Lab of Ornithology (Zenodo 24362980) | **Apache-2.0** |
 | Evaluation & calibration soundscapes (WABAD v4, Zenodo 20513304) | WABAD Consortium | **Dataset notice:** Zenodo structured metadata lists `CC BY 4.0`, while the textual description notes a non-commercial restriction (`CC BY-NC`). No WABAD audio is redistributed in this release; see `LICENSE_AND_PROVENANCE.md` for full legal clarity. |
+
+---
+
+## Update · Mori v12 (`mori-v12-p1.1`, 2026-12-15)
+
+- **Artifact:** `models/mori-v12/mori-v12-p1.pt` (`~2.0 MB`, Apache-2.0), with `manifest.json` and the official report JSON.
+- **What changes:** the v11 Noisy-OR + hierarchical decoder is replaced by a learned expert-gated head (32 species-agnostic features per window, gating MLP + window MLP, expert dropout `0.15`, post-hoc calibration). Same foundations: Perch 2.0 + BirdNET+ V3.0 + Geomodel V3.0.5. The BirdCODE expert slot is reserved but **unused** in this release.
+- **Training:** leave-site-out OOF on `ARD`, `DUNAS`, `SPMCO`, `CRUZ`, `CB`, `PUUL` (3 folds × 2 inner folds, seeds 7/19/42, 8 epochs). Default preset `inductive`; `adaptive` available.
+- **Held-out evaluation (5 sites, 5 continents, equal 3-view TTA):** Macro AP (≥3) `0.541` (v9 `0.538`, v11 `0.522`, BirdNET+ V3.0 `0.499`, Perch 2.0 `0.478`); Window F1 `0.422` (best previous `0.262`); R@P80 `0.244`; ghost species `36` (v9 `8`, Perch `25`, BirdNET+ `33`, v11 `49`).
+- **Limitations:** AP is tied with v9 (v12 higher on 2/5 sites); more ghost species and lower window precision (`66%`) than v9; no continent-held-out protocol, no BirdCODE, no external competitor benchmark yet; Mexico 799 and offline mobile packs not re-evaluated with v12. Full details: [`REPORT_MORI_V12.md`](REPORT_MORI_V12.md).
