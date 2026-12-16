@@ -335,7 +335,7 @@ def summarize_5sites(per_site: dict, key: str) -> dict:
         "r_at_p80":     round(float(np.mean([r["r_at_p80"] for r in rows])), 4),
         "rec_sp_ap":    round(float(np.mean([r["rec_sp_ap"] for r in rows])), 4),
         "brier":        round(float(np.mean([r["brier"] for r in rows])), 5),
-        "absent_false_total": int(sum(r["absent_false"] for r in rows)),
+        "absent_false_total": int(sum(r["absent_species_false"] for r in rows)),
     }
 
 ext_results = {}
@@ -392,7 +392,7 @@ for label_name, model_id in MODELS_TO_RUN:
             "with_geo": eval_from_y_matrices(probs_geo_list, y_list) if probs_geo_list else None,
         }
         r_show = per_site[site]["with_geo"] or per_site[site]["raw"]
-        print(f"  {site:5s} (mapeadas {per_site[site]['mapped_species']}): AP={r_show['macro_ap_ge3']:.4f} | WinF1={r_show['win_f1']:.4f} | R@P80={r_show['r_at_p80']:.4f} | Ghost={r_show['absent_false']}", flush=True)
+        print(f"  {site:5s} (mapeadas {per_site[site]['mapped_species']}): AP={r_show['macro_ap_ge3']:.4f} | WinF1={r_show['win_f1']:.4f} | R@P80={r_show['r_at_p80']:.4f} | Ghost={r_show['absent_species_false']}", flush=True)
 
     summary_raw = summarize_5sites(per_site, "raw")
     summary_geo = summarize_5sites(per_site, "with_geo") if geo_sess is not None else None

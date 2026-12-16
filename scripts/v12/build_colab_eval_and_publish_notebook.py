@@ -249,13 +249,25 @@ avail = ort.get_available_providers()
 provs = ["CUDAExecutionProvider", "CPUExecutionProvider"] if "CUDAExecutionProvider" in avail else ["CPUExecutionProvider"]
 try:
     perch_sess = ort.InferenceSession(str(perch_onnx), providers=provs)
-    bn3_sess = ort.InferenceSession(str(bn3_onnx), providers=provs)
-    print(f"Sesiones listas -> Perch: {perch_sess.get_providers()} | BN3: {bn3_sess.get_providers()}")
+    _bn3_raw = ort.InferenceSession(str(bn3_onnx), providers=provs)
+    print(f"Sesiones listas -> Perch: {perch_sess.get_providers()} | BN3: {_bn3_raw.get_providers()}")
 except Exception as exc:
     print(f"[AVISO] CUDA ORT falló ({exc}), usando CPUExecutionProvider")
     perch_sess = ort.InferenceSession(str(perch_onnx), providers=["CPUExecutionProvider"])
-    bn3_sess = ort.InferenceSession(str(bn3_onnx), providers=["CPUExecutionProvider"])
+    _bn3_raw = ort.InferenceSession(str(bn3_onnx), providers=["CPUExecutionProvider"])
 geo_sess = ort.InferenceSession(str(geo_onnx), providers=["CPUExecutionProvider"])
+
+# El BN3 podado expone ['predictions', 'logits', 'embeddings']; ocultamos 'logits' para que
+# extract_recording tome 'embeddings' (1280-d) y no 'logits' (11377-d) como vector de embedding.
+class _BN3TwoOutputs:
+    def __init__(self, sess):
+        self._s = sess
+        self._outs = [o for o in sess.get_outputs() if o.name != "logits"]
+    def get_inputs(self): return self._s.get_inputs()
+    def get_outputs(self): return self._outs
+    def run(self, out_names, feed): return self._s.run(out_names, feed)
+
+bn3_sess = _BN3TwoOutputs(_bn3_raw)
 
 # 4. Seleccionar columnas candidatas por sitio (Geomodel >= 0.01 + especies anotadas en el sitio)
 g_in, g_out = geo_sess.get_inputs()[0].name, geo_sess.get_outputs()[0].name
@@ -329,10 +341,11 @@ adapter_ref = float(rt_meta["adapter_reference"])
 presets_cfg = rt_meta["presets"]
 
 def predict_site_onnx(records, cols, preset_name="inductive", batch_cols=256):
+    cal_site = {**cal, "groups": [0] * len(cols)}
     preds_raw = []
     for rec in records:
         r = load_cache(rec["cache"], cols)
-        f = _features(r, cal)
+        f = _features(r, cal_site)
         z = np.zeros(f.shape[:2], np.float32)
         for src, core, dst in temporal_blocks(len(f)):
             for j in range(0, f.shape[1], batch_cols):
@@ -392,7 +405,7 @@ def avg_summary(key):
         "r_at_p80":     round(float(np.mean([r["r_at_p80"] for r in rows])), 4),
         "rec_sp_ap":    round(float(np.mean([r["rec_sp_ap"] for r in rows])), 4),
         "brier":        round(float(np.mean([r["brier"] for r in rows])), 5),
-        "absent_false_total": int(sum(r["absent_false"] for r in rows)),
+        "absent_false_total": int(sum(r["absent_species_false"] for r in rows)),
     }
 
 summary_int8 = {
@@ -467,7 +480,7 @@ site_rows = "\\n".join(
     f"| `{s}` ({TEST_SITES[s]}) | {site_reports[s]['v12_int8_inductive']['macro_ap_ge3']:.4f} | "
     f"{site_reports[s]['v12_int8_inductive']['win_f1']:.4f} | "
     f"{site_reports[s]['v12_int8_inductive']['r_at_p80']:.4f} | "
-    f"{site_reports[s]['v12_int8_inductive']['absent_false']} |"
+    f"{site_reports[s]['v12_int8_inductive']['absent_species_false']} |"
     for s in TEST_SITES
 )
 
