@@ -51,13 +51,16 @@ pip install -r requirements.txt
 python -m avescopio.sota_server --preload
 ```
 
-### 2. Compile Offline Mobile Packs (`<3 s`, INT8, opset 18, zero custom ops)
+### 2. Compile Offline Mobile Packs (`<3 s`, INT8, opset 18, zero custom ops, now with Mori v12 ONNX `~1.08 MB`)
 ```bash
-# Full Planet (11,377 taxa -> 97.92 MB)
-python scripts/v11/build_regional_mobile_pack.py --region global --bn3-only --quant int8
+# Regional Dual INT8 with Mori v12 ONNX (e.g., Mexico 799 -> ~72.2 MB total)
+python scripts/v11/build_regional_mobile_pack.py --region mexico --quant int8 --head v12
 
-# Regional Ultra-Light (e.g., Europe 633 spp. -> 34.04 MB)
-python scripts/v11/build_regional_mobile_pack.py --region europe --bn3-only --quant int8
+# Full Planet BN3-only + Mori v12 ONNX (11,377 taxa -> ~99.0 MB)
+python scripts/v11/build_regional_mobile_pack.py --region global --bn3-only --quant int8 --head v12
+
+# Regional Ultra-Light BN3-only + Mori v12 ONNX (e.g., Europe 633 spp. -> ~35.1 MB)
+python scripts/v11/build_regional_mobile_pack.py --region europe --bn3-only --quant int8 --head v12
 ```
 
 ### 3. Tests (Unit vs Weight-Dependent Integration)
@@ -77,7 +80,7 @@ node --test tests/inference-cpu.test.cjs
 - [Model Card](docs/MODEL_CARD.md)
 - [Licenses, Attribution & Dataset Provenance](docs/LICENSE_AND_PROVENANCE.md)
 
-*Note: the Mori v12 head (`models/mori-v12/mori-v12-p1.pt`, 2 MB) is versioned in this repository. Foundation weights (`Perch 2.0`, `BirdNET+ V3.0`, `Geomodel V3.0.5`) and compiled offline mobile `.onnx` packs are distributed separately (Hugging Face / Zenodo) to keep this Git repository lightweight; internal Python package paths retain codename `avescopio` for backward compatibility.*
+*Note: the Mori v12 head (`models/mori-v12/mori-v12-p1.pt`, 2.02 MB, plus standalone ONNX exports `mori-v12-temporal-fp16.onnx`, 1.08 MB, and `mori-v12-presence.onnx`, 4 KB) is versioned in this repository. Foundation weights (`Perch 2.0`, `BirdNET+ V3.0`, `Geomodel V3.0.5`) and compiled offline mobile `.onnx` packs are distributed separately (Hugging Face / Zenodo) to keep this Git repository lightweight; internal Python package paths retain codename `avescopio` for backward compatibility.*
 
 ---
 

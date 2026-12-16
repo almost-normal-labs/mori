@@ -1,0 +1,110 @@
+{
+  "version": "mori-v12-p1.1",
+  "opset": 18,
+  "license": "Apache-2.0",
+  "features": [
+    "logit_perch",
+    "logit_bn3",
+    "logit_birdcode",
+    "std_perch",
+    "std_bn3",
+    "std_birdcode",
+    "margin_perch",
+    "margin_bn3",
+    "margin_birdcode",
+    "diff_pb",
+    "diff_pc",
+    "diff_bc",
+    "has_perch",
+    "has_bn3",
+    "has_birdcode",
+    "local_max",
+    "local_mean",
+    "recording_max",
+    "recording_mean",
+    "sim_p",
+    "sim_b",
+    "support_p",
+    "support_b",
+    "snr",
+    "noise",
+    "activity",
+    "polyphony",
+    "sed_max",
+    "sed_mean",
+    "sharpness",
+    "geo_delta",
+    "has_geo3"
+  ],
+  "block": 128,
+  "halo": 32,
+  "ensemble_seeds": [
+    7,
+    19,
+    42
+  ],
+  "calibration": {
+    "species_agnostic": true,
+    "raw_temperature": [
+      0.46107732398166,
+      0.43890705910184336,
+      0.541324854612918
+    ],
+    "temperature": [
+      0.9500277638435364,
+      0.9364898204803467,
+      1.0
+    ],
+    "bias": [
+      -0.284480800906921,
+      -0.2498323746647646,
+      0.0
+    ],
+    "group_bias": [
+      [
+        -0.28448080090703376,
+        -0.24983237466468172,
+        0.0
+      ]
+    ]
+  },
+  "adapter_reference": -12.294986522197723,
+  "presets": {
+    "inductive": [
+      "inductive",
+      0.0
+    ],
+    "adaptive_half": [
+      "adaptive",
+      0.5
+    ],
+    "adaptive": [
+      "adaptive",
+      1.0
+    ]
+  },
+  "selected_preset": "inductive",
+  "config_hash": "1bfcfa91d794e98c",
+  "parity_max_abs_diff": {
+    "temporal_fp32": 7.63e-06,
+    "temporal_fp16": 0.000729,
+    "presence_fp32": 9.5e-07
+  },
+  "files": {
+    "mori-v12-temporal.onnx": {
+      "bytes": 2105322,
+      "mb": 2.105,
+      "sha256": "6c4746202e2cf37e60492b7ebd7adba9bdbb71f91c270d6bca7c8043891c2b04"
+    },
+    "mori-v12-temporal-fp16.onnx": {
+      "bytes": 1079371,
+      "mb": 1.079,
+      "sha256": "7ea5a8a421e32284da1b6ae730aab5849e75c926455afd2b111f5e134b1f2962"
+    },
+    "mori-v12-presence.onnx": {
+      "bytes": 3653,
+      "mb": 0.004,
+      "sha256": "0bc1f03e1c9a39f8560ebe50c3662c2e8c202091977e657afa51ad8d48ea541e"
+    }
+  }
+}

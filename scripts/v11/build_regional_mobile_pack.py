@@ -25,6 +25,7 @@ from scripts.v9.export_v9_mobile_suite import safe_fp16_pack, safe_int8_weight_p
 from avescopio.p0_core import geo_annual_occurrence_grid
 
 V11_DIR = ROOT / 'models/sota-v11'
+V12_DIR = ROOT / 'models/mori-v12'
 PACKS_DIR = V11_DIR / 'mobile-packs'
 PERCH_SRC = ROOT / 'models/perch-v2/perch-v2-fp32-no-dft.onnx'
 GEO3_SRC = ROOT / 'models/birdnet-v3/geomodel/BirdNET+_Geomodel_V3.0.5_Global_14K/BirdNET+_Geomodel_V3.0.5_Global_14K_FP32.onnx'
@@ -108,7 +109,7 @@ def prune_perch_to_subset(perch_idx: np.ndarray, dst_fp32: Path):
     onnx.save(m, str(dst_fp32))
 
 
-def build_pack(region: str, include_perch: bool = True, quant: str = 'int8'):
+def build_pack(region: str, include_perch: bool = True, quant: str = 'int8', head: str = 'v12'):
     t0 = time.time()
     catalog = json.loads((V11_DIR / 'avescopio_global_catalog.json').read_text(encoding='utf-8'))
     sub, coverage_stats = select_region_species(catalog, region, return_stats=True)
@@ -153,15 +154,32 @@ def build_pack(region: str, include_perch: bool = True, quant: str = 'int8'):
         tmp_p.unlink(missing_ok=True)
         files.append(p_out)
 
-    # 4. Labels + v11 Noisy-OR & Hierarchical params + SHA256 manifest
+    # 4. Labels + v11 fallback params + Mori v12 standalone ONNX head (~1.08 MB FP16 + 4 KB presence)
     labels_out = out_dir / f'labels_{region}.json'
     labels_out.write_text(json.dumps(sub, ensure_ascii=False), encoding='utf-8')
     params_out = out_dir / 'v11_fusion_params.json'
     shutil.copy2(V11_DIR / 'v11_fusion_params.json', params_out)
     files.extend([labels_out, params_out])
 
+    head_id = 'v11-noisy-or'
+    if head == 'v12':
+        v12_assets = [
+            V12_DIR / 'mori-v12-temporal-fp16.onnx',
+            V12_DIR / 'mori-v12-presence.onnx',
+            V12_DIR / 'mori-v12-runtime-meta.json',
+        ]
+        missing = [p.name for p in v12_assets if not p.exists()]
+        if missing:
+            raise FileNotFoundError(f'Missing Mori v12 ONNX assets ({missing}). Run scripts/v12/export_v12_onnx.py first.')
+        for src in v12_assets:
+            dst = out_dir / src.name
+            shutil.copy2(src, dst)
+            files.append(dst)
+        head_id = 'mori-v12-p1.1'
+
     manifest = {
         'region': region,
+        'head': head_id,
         'species_count': len(sub),
         'taxonomic_coverage': coverage_stats,
         'license': 'Apache-2.0',
@@ -188,8 +206,9 @@ def main():
     ap.add_argument('--region', required=True, choices=['mexico', 'north_america', 'south_america', 'europe', 'africa', 'asia', 'oceania', 'global'])
     ap.add_argument('--quant', choices=['int8', 'fp16'], default='int8')
     ap.add_argument('--bn3-only', action='store_true', help='Solo BN3 + Geomodel (ultra-ligero)')
+    ap.add_argument('--head', choices=['v12', 'v11'], default='v12', help='Cabeza de fusión a incluir (default: v12 ONNX ~1.08 MB)')
     args = ap.parse_args()
-    build_pack(args.region, include_perch=not args.bn3_only, quant=args.quant)
+    build_pack(args.region, include_perch=not args.bn3_only, quant=args.quant, head=args.head)
 
 
 if __name__ == '__main__':
