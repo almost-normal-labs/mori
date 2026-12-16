@@ -210,7 +210,14 @@ for i, row in enumerate(labels_raw):
         "geo3_idx": i if has_g else -1,
         "has_perch": has_p,
         "has_bn3": has_b,
+        "has_birdcode": False,
         "has_geo3": has_g,
+        "indices": {
+            "perch": [i] if has_p else [],
+            "bn3": [i] if has_b else [],
+            "birdcode": [],
+            "geo3": [i] if has_g else [],
+        },
     })
 
 # 2. Leer coordenadas y anotaciones de WABAD v4
