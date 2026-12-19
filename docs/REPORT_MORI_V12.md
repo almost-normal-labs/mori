@@ -72,7 +72,7 @@ Sites: `DEVA` New Caledonia (Oceania, 0.50 h) · `BMT` Pantanal, Brazil (South A
 - **Macro AP vs v9 Dual Lineal:** mori. v1 is higher on only **2/5 sites** (`DONG`, `BOLIN`); v9 is higher on `DEVA`, `BMT` and `BUR`. The mean gap (`+0.003`) is far below what these small sites (`0.5–1.5 h`, no confidence intervals) can resolve — treat AP as **tied** with v9.
 - **Ghost species:** mori. v1 reports `36` absent species across the 5 sites — **more than v9 (`8`), Perch 2.0 (`25`) and BirdNET+ V3.0 (`33`)**; only v11 (`49`) produces more. Window precision (`66%`) is below v9 (`78%`) and Perch (`71%`).
 - The `adaptive` preset trades a little precision for recall (`+0.008` WinF1) and adds `6` ghost species; `inductive` stays the default.
-- BirdCODE was not part of this run, and no external competitor (e.g., AudioProtoPNet, ConvNeXT-Base, BirdMAE) has been benchmarked yet: the Colab notebook `notebooks/Mori_v1_External_Competitors_Benchmark.ipynb` exists, but its result (`report_mori_v1_vs_external_competitors.json`) is not in the repository. The Mexico 799 benchmark and the `mori. v1 Pocket` INT8 packs have **not** been re-evaluated (no `report_v12_global_dual_int8.json` yet); v11 remains the reference for those numbers.
+- BirdCODE was not part of this run. `mori. v1 Pocket` (182.43 MB INT8) and external BirdSet XCL competitors (`BirdMAE`, `ConvNeXT-Base`) were subsequently benchmarked on the same 5 held-out sites (see §6 below); `AudioProtoPNet-20 (XCL)` hit a 15 GB T4 VRAM OOM at `batch=32` and remains pending at a smaller batch size. The Mexico 799 benchmark has not been re-run for `mori. v1`.
 
 ## 5. Size
 
@@ -88,4 +88,22 @@ The `mori. v1` head is `~2.0 MB` (vs `6.34 KB` for the v11 fusion parameters). D
 | Mexico Dual | Perch 2.0 + BirdNET+ V3.0 + Geomodel V3.0.5 | `799` spp. | `~72.2 MB` |
 | Europe light | BirdNET+ V3.0 + Geomodel V3.0.5 (no Perch) | `633` spp. | `~35.1 MB` |
 
-**Status:** the packs target **ONNX Runtime Mobile (Android/iOS)** and **Python**. The browser UI in `web/dist/` is the legacy TF.js / v11 prototype and does not run `mori. v1 Pocket`. The accuracy figures in §3 were measured with the full-precision PC stack; INT8 parity of the Pocket packs on the 5 held-out sites has not been published yet.
+**Status:** the packs target **ONNX Runtime Mobile (Android/iOS)** and **Python**. The browser UI in `web/dist/` is the legacy TF.js / v11 prototype and does not run `mori. v1 Pocket`.
+
+### 6.1 Measured 5-continent benchmark — `mori. v1 Pocket` (182.43 MB) & BirdSet XCL competitors
+
+Reproduced with [`notebooks/Mori_v1_Overnight_Suite.ipynb`](../notebooks/Mori_v1_Overnight_Suite.ipynb) on the exact same 5 held-out WABAD v4 sites (`5.48 h`, equal 3-view TTA), using per-site Geomodel candidate pools (~`475` spp./site) and zero-PyTorch ONNX Runtime for `mori. v1 Pocket`:
+
+| System | Size | Macro AP (≥3) | µAP | WinP | WinR | WinF1 | R@P80 | Rec-AP | Ghost spp. |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **mori. v1 (PC FP32 · inductive)** *(1,500-col ref.)* | ~760 MB | **0.5410** | **0.4291** | 66.0% | **33.9%** | **0.4216** | **0.2435** | 0.4853 | 36 |
+| **mori. v1 Pocket (INT8 · inductive)** | **182.43 MB** | **0.5190** | **0.4192** | 59.8% | 33.0% | **0.3879** | 0.1419 | **0.5142** | 78 |
+| **mori. v1 Pocket (INT8 · adaptive)** | **182.43 MB** | 0.5189 | 0.4192 | 63.7% | 28.0% | 0.3518 | 0.1423 | 0.5141 | 57 |
+| BirdMAE (BirdSet XCL · raw) | ~355 MB | 0.4284 | 0.3427 | 70.7% | 19.2% | 0.2872 | 0.1441 | 0.4312 | 96 |
+| BirdMAE (BirdSet XCL) + GeoV3 | ~370 MB | 0.4284 | 0.3428 | 14.0% | 62.1% | 0.1918 | 0.1643 | 0.4619 | 480 |
+| ConvNeXT-Base (BirdSet XCL · raw) | ~350 MB | 0.3739 | 0.2779 | **74.1%** | 8.3% | 0.1458 | 0.0944 | 0.3629 | 52 |
+| ConvNeXT-Base (BirdSet XCL) + GeoV3 | ~365 MB | 0.3739 | 0.3090 | 72.6% | 13.6% | 0.2201 | 0.1196 | 0.4073 | 75 |
+
+- At `182.43 MB` (`4.2×` smaller than PC), `mori. v1 Pocket` retains `95.9%` of Macro AP and `92.0%` of Window F1, outperforming full-size `Perch 2.0`, `BirdNET+ V3.0`, `BirdMAE (XCL)` and `ConvNeXT-Base (XCL)`.
+- Quantization increases ghost species (`36 → 78` in `inductive`); switching to `adaptive` reduces ghosts by `27%` (`78 → 57`) at identical Macro AP (`0.519`).
+- Note that per-site candidate filtering (~`475` spp./site vs fixed `1,500` cols in §3) changes the base rate of negatives (affecting Brier and Rec-AP), while Macro AP and Window F1 remain directly informative.
